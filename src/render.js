@@ -15,7 +15,7 @@ uniform sampler2D uMaskA; uniform sampler2D uMaskB;
 uniform vec3 uLamp; uniform int uKind; uniform int uShell; uniform vec3 uAlbedo;
 uniform int uSrcType; uniform float uSrcSize; uniform float uSrcLen; uniform float uSrcZ; uniform int uEmit;
 uniform int uSamples; uniform float uFrame; uniform float uPower; uniform vec3 uLightCol; uniform float uAmbient;
-uniform int uDirect; uniform float uExposure;
+uniform int uDirect; uniform float uExposure; uniform float uSpread; // uSpread > 0: red, green and blue LEDs this far off the axis
 const float TAU = 6.283185307179586;
 float maskVal(int k, vec2 uv){ return k == 0 ? textureLod(uMaskA, uv, 0.0).r : textureLod(uMaskB, uv, 0.0).r; }
 bool solidAt(int k, vec3 p){
@@ -77,16 +77,19 @@ vec3 finish(vec3 c){ if (uDirect == 1) return pow(1.0 - exp(-c * uExposure), vec
 void main(){
   vec3 P = vW - uLamp;
   if (uKind == 1 && !solidAt(uShell, P)) discard;
-  if (uKind == 2) { outC = vec4(finish(uLightCol * 40.0), 1.0); return; }
+  if (uKind == 2) { outC = vec4(finish(uAlbedo * uLightCol * 40.0), 1.0); return; }
   vec3 N = normalize(vN);
-  int K = uSrcType == 0 ? 1 : uSamples;
-  float E = 0.0;
+  bool rgb = uSpread > 0.0;
+  int K = uSrcType == 0 ? (rgb ? 3 : 1) : uSamples;
+  vec3 E = vec3(0.0);
   for (int i = 0; i < 16; i++) {
     if (i >= K) break;
-    vec3 S = srcPoint(i), d = P - S; float L2 = dot(d, d); vec3 D = d * inversesqrt(L2);
+    vec3 S = srcPoint(i), col = vec3(1.0);
+    if (rgb) { int q = i % 3; float a = TAU * float(q) / 3.0; S.xy += uSpread * vec2(cos(a), sin(a)); col = 3.0 * vec3(q == 0, q == 1, q == 2); }
+    vec3 d = P - S; float L2 = dot(d, d); vec3 D = d * inversesqrt(L2);
     float recv = max(0.0, dot(N, -D)); if (recv <= 0.0) continue;
     float w = emitW(D); if (w <= 0.0) continue;
-    E += transmit(S, P) * w * recv / L2;
+    E += col * transmit(S, P) * w * recv / L2;
   }
   E *= uPower / float(K);
   outC = vec4(finish(uAlbedo * (E * uLightCol + uAmbient)), 1.0);
@@ -256,10 +259,11 @@ function createRenderer(canvas) {
     }
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex[0]); gl.uniform1i(U.uMaskA, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tex[1]); gl.uniform1i(U.uMaskB, 1);
+    const spread = P.src.rgb ? P.src.spacing / Math.sqrt(3) : 0;
     const st = { point: 0, disc: 1, line: 2, sphere: 3 }[P.src.type];
     gl.uniform1i(U.uSrcType, st); gl.uniform1f(U.uSrcSize, P.src.size); gl.uniform1f(U.uSrcLen, P.src.length); gl.uniform1f(U.uSrcZ, P.src.z);
     gl.uniform1i(U.uEmit, { omni: 0, up: 1, down: 2 }[P.src.emit]);
-    gl.uniform1i(U.uSamples, P.samples); gl.uniform1f(U.uFrame, P.frame); gl.uniform1f(U.uPower, P.power);
+    gl.uniform1i(U.uSamples, P.samples); gl.uniform1f(U.uSpread, spread); gl.uniform1f(U.uFrame, P.frame); gl.uniform1f(U.uPower, P.power);
     gl.uniform3fv(U.uLightCol, P.lightCol); gl.uniform1f(U.uAmbient, P.ambient);
     gl.uniform1i(U.uDirect, direct ? 1 : 0); gl.uniform1f(U.uExposure, P.exposure);
     gl.bindFramebuffer(gl.FRAMEBUFFER, direct ? null : fb.f);
@@ -271,7 +275,11 @@ function createRenderer(canvas) {
     };
     for (const r of meshes.room) drawM(r.m, 0, 0, r.alb, [0, 0, 0]);
     for (let k = 0; k < 2; k++) for (const s of meshes.lamp[k]) drawM(s.m, s.kind, k, [0.1, 0.1, 0.1], P.lamp);
-    if (meshes.emitter) drawM(meshes.emitter, 2, 0, [1, 1, 1], P.lamp);
+    if (meshes.emitter && !spread) drawM(meshes.emitter, 2, 0, [1, 1, 1], P.lamp);
+    else if (meshes.emitter) for (let q = 0; q < 3; q++) {
+      const a = q * Math.PI * 2 / 3, off = [P.lamp[0] + spread * Math.cos(a), P.lamp[1] + spread * Math.sin(a), P.lamp[2]];
+      drawM(meshes.emitter, 2, 0, [0, 1, 2].map(c => c === q ? 1 : 0), off);
+    }
     gl.bindVertexArray(null);
     if (direct) return;
     // accumulate
