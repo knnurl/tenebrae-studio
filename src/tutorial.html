@@ -91,7 +91,7 @@ footer{border-top:1px solid var(--rule);color:var(--ink-2);font-size:15px;max-wi
   <img src="docs/img/ceiling.jpg" alt="A ceiling covered in radiating slot shadows, cast by a small two-shell lamp below">
   <div class="hero-text">
     <h1>Make a lamp that draws on the ceiling</h1>
-    <p>Tenebrae designs two perforated shells that turn around one LED. Light reaches the room only where both shells are open, so twisting one shell moves the whole pattern. This guide takes one lamp from the first decision to print files.</p>
+    <p>Tenebrae designs perforated shells around one LED. One shell throws its own pattern. With two, light reaches the room only where both are open, so twisting one shell moves the whole pattern. This guide takes one lamp from the first decision to print files.</p>
     <a class="btn" href="{{TOOL}}">Open the studio</a><a class="btn ghost" href="#first-lamp">Start the walkthrough</a>
   </div>
 </header>
@@ -120,8 +120,8 @@ footer{border-top:1px solid var(--rule);color:var(--ink-2);font-size:15px;max-wi
           <p>An edge's blur depends on the opening size divided by the emitter size, and it doesn't change with how far away the wall is. Keep openings at least five times the emitter: a 1.4 mm LED die wants openings of 7 mm or more. Smaller openings still pass light, but they project as soft blobs.</p>
         </div>
         <div class="rule">
-          <h3>The room sees both shells at once</h3>
-          <p>From the LED, each shell is a mask. A point in the room is lit only where the ray from the LED passes through an opening in both. Tenebrae cuts every hole along those rays, so a 3 mm wall doesn't narrow the beam.</p>
+          <h3>The room sees every shell at once</h3>
+          <p>From the LED, each shell is a mask. With one shell, the room shows its pattern. With two, a point in the room is lit only where the ray from the LED passes through an opening in both. Tenebrae cuts every hole along those rays, so a 3 mm wall doesn't narrow the beam.</p>
         </div>
         <div class="rule">
           <h3>Moiré multiplies motion</h3>
@@ -161,7 +161,7 @@ footer{border-top:1px solid var(--rule);color:var(--ink-2);font-size:15px;max-wi
 
       <div class="side-fig">
         <img src="docs/img/sidebar.jpg" alt="Studio sidebar in Basic mode with steps Lamp, Target and Light open">
-        <p>The sidebar reads top to bottom in the order the decisions depend on each other. Each step's header shows its current choice, so a collapsed sidebar is a summary of the whole lamp. <span class="ui">Advanced</span> reveals every parameter; <span class="ui">Basic</span> keeps the 23 that shape the look.</p>
+        <p>The sidebar reads top to bottom in the order the decisions depend on each other. Each step's header shows its current choice, so a collapsed sidebar is a summary of the whole lamp. <span class="ui">Advanced</span> reveals every parameter; <span class="ui">Basic</span> keeps those that shape the look.</p>
       </div>
 
       <section class="step" id="step-1">
@@ -185,11 +185,13 @@ footer{border-top:1px solid var(--rule);color:var(--ink-2);font-size:15px;max-wi
       <section class="step" id="step-3">
         <h3><i class="num">3</i>Light</h3>
         <p>Choose the emitter and set its size. The note under the slider gives the smallest opening that stays crisp for that emitter.</p>
+        <p>Tick <span class="ui">Red, green and blue LEDs</span> for coloured shadows. Each LED throws its own shadow, so edges split into colours and the middle of each opening stays white. The further apart the LEDs, the wider the colour.</p>
         <p class="sets">For a real build: Luminus SST-20, 2700 K, CRI 95. Its emitting area is about 1.4 mm across; the dome may make it look larger, which the coupon print in <a href="#print">Print and assemble</a> will measure.</p>
       </section>
 
       <section class="step" id="step-4">
         <h3><i class="num">4</i>Shells</h3>
+        <p>Choose one shell or two. <span class="ui">Two, for moiré</span> suits simple repeating patterns such as slots and dots. <span class="ui">One, for clear shadows</span> suits detailed ones such as leaves, stars and rosettes, which a second shell would break up. This walkthrough uses two.</p>
         <p>Set the inner shell's <span class="ui">Shape</span>, <span class="ui">Radius</span>, how far its top sits <span class="ui">above the light</span> and its bottom <span class="ui">below the light</span>, and whether it has <span class="ui">Top caps</span> and <span class="ui">Bottom caps</span>.</p>
         <p>Capped ends need a way in for the stem. On the stem side, the inner cap gets a 6 mm-radius bore that the 10 mm LED board fits through, and the outer cap a 4.5 mm bore that turns on an 8 mm stem as a plain bearing. Bores are under <span class="ui">Advanced</span>.</p>
         <p>Two shells both closed at both ends can't nest, so an outer shell capped at both ends exports as two halves split at the light's plane. They close around the inner shell; the joint is a flat ring, and its solid seam band throws a thin dark line at lamp height.</p>
@@ -200,6 +202,7 @@ footer{border-top:1px solid var(--rule);color:var(--ink-2);font-size:15px;max-wi
       <section class="step" id="step-5">
         <h3><i class="num">5</i>Pattern</h3>
         <p>Choose a generator and tune its two to four sliders: slots and spirals, rings and waves, phyllotaxis dots, Voronoi cells, or a superformula lattice.</p>
+        <p>Five more are made for a single shell: leaf hatch, swirling dots, girih stars, lotus petals and faceted rosettes. Try them from the <span class="ui">Single shell</span> presets. Leaves and petals pass the FDM overhang check, so they shouldn't need supports; girih stars and faceted rosettes need SLS, resin or, on a cylinder, laser cutting.</p>
         <p>For crisp rays on the uplight's shells, use 20 to 24 slots. That gives openings of 6 to 7.5 mm, at least 4.5 times the die. The preset's 36 slots give softer, finer rays.</p>
         <p>Keep <span class="ui">Cap follows wall pattern</span> on: slots carry on as spokes across the cap, and the whole shell repeats at one twist period, which suits a hand-twisted lamp.</p>
         <p class="sets"><span class="ui">Randomize</span> lives here too. See <a href="#explore">Explore variations</a>.</p>
@@ -235,7 +238,7 @@ footer{border-top:1px solid var(--rule);color:var(--ink-2);font-size:15px;max-wi
 
     <section id="explore">
       <h2>Explore variations</h2>
-      <p><span class="ui">Load a preset</span> in the header groups designs into table uplights, other targets and older studies. Presets replace the shells and the moiré, and the light where a preset needs a particular one. Your room and fabrication settings stay as they are.</p>
+      <p><span class="ui">Load a preset</span> in the header groups designs into pendants, single shell, table uplights, other targets and older studies. Presets replace the shells and the moiré, and the light where a preset needs a particular one. Your room and fabrication settings stay as they are.</p>
       <div class="side-fig">
         <img src="docs/img/pattern.jpg" alt="Pattern and Moiré steps with Randomize, Undo and lock buttons beside each slider">
         <div>

@@ -1,6 +1,6 @@
 # Tenebrae
 
-A single-file browser studio for designing **two-shell perforated shadow lamps**: nested cylinders or spheres, turning around one LED, that project moiré patterns onto the ceiling and walls. It exports watertight STLs ready to print.
+A single-file browser studio for designing **perforated shadow lamps**: one cylinder or sphere that throws its own pattern onto the room, or two nested ones, turning around one LED, that project moiré. It exports watertight STLs ready to print.
 
 *Tenebrae* is Latin for "darkness" or "shadows". It is also the name of a Holy Week service in which candles are put out one by one until the church is dark. These lamps work the same way: the pattern you see is made by the light the shells block.
 
@@ -10,7 +10,9 @@ A single-file browser studio for designing **two-shell perforated shadow lamps**
 
 ![Tenebrae showing a table uplight throwing radiating slot shadows across a ceiling](docs/img/hero.jpg)
 
-Light reaches the room only where both shells are open along the ray from the LED, so the room sees the product of two masks. Detune the outer shell's count against the inner one and the room shows travelling moiré lobes; twist one shell by a few degrees and they sweep all the way round.
+With two shells, light reaches the room only where both are open along the ray from the LED, so the room sees the product of two masks. Detune the outer shell's count against the inner one and the room shows travelling moiré lobes; twist one shell by a few degrees and they sweep all the way round. With one shell, detailed patterns land in the room unbroken.
+
+![Six single-shell designs in the room preview: leaf hatch, swirling dots, girih stars, lotus petals, dodecahedron rosettes, and leaf hatch with coloured shadows](docs/img/styles.jpg)
 
 ---
 
@@ -18,22 +20,26 @@ Light reaches the room only where both shells are open along the ray from the LE
 
 **Guided design**
 - Sidebar in decision order: Lamp, Target, Light, Shells, Pattern, Moiré, Motion, Make. Each step's header shows its current choice.
-- Basic level shows the 23 controls that shape the look; Advanced shows all of them.
+- Basic level shows the controls that shape the look; Advanced shows all of them.
+- One shell for clear shadows, or two for moiré.
 - Decisions set their knock-on settings and say so: choosing a target sets the emitter direction and caps; choosing a mount sets the light height.
 - The outer shell can be fitted automatically from the inner shell and one gap, around the wall and above the cap.
 
 **Pattern engine**
-- Five generators: slots and spirals, rings and waves (with bridges), phyllotaxis dots, Voronoi cells, superformula lattice.
+- Ten generators:
+  - Repeating: slots and spirals, rings and waves (with bridges), phyllotaxis dots, Voronoi cells, superformula lattice.
+  - Pictorial: leaf hatch, swirling dots, girih stars, lotus petals, and faceted rosettes, which throw the shadow of a patterned box, dodecahedron or icosahedron from a round shell.
 - Linked mode copies the inner pattern to the outer shell with a count detune, and optional mirror.
 - Patterned flat caps at the top, the bottom or both. A cap can continue the wall pattern (spokes line up with slots, dots keep their spacing) or carry its own.
 - Stem bores through the caps on the stem side, set by the mount. The inner bore passes the LED board; the outer bore turns on the stem as a plain bearing.
 - An outer shell capped at both ends is split at the light's plane into two halves that close around the inner shell, or, for cylinders, its caps export as separate flat discs instead, with no split.
 - Randomize with per-slider locks and undo. It keeps the first of up to ten variations that passes the print checks.
-- Fourteen presets, grouped into pendants, table uplights, other targets and studies. The studio opens on the mirrored-spiral pendant.
+- Twenty-three presets, grouped into pendants, single shell, table uplights, other targets and studies. The studio opens on the mirrored-spiral pendant.
 
 **Room preview**
 - WebGL2 ray test through all four shell faces and every cap, per pixel.
-- Emitter models: ideal point, LED die, filament, frosted bulb, facing all round, up or down. Soft shadows refine progressively.
+- Emitter models: ideal point, LED die, filament, frosted bulb, facing all round, up or down.
+- Three-colour light: red, green and blue LEDs a few millimetres apart, so every shadow gets coloured edges. Soft shadows refine progressively.
 - Room, wall, ceiling and lamp views, with orbit, pan and zoom. The view re-frames when the lamp or room changes.
 
 **Motion**
@@ -44,7 +50,7 @@ Light reaches the room only where both shells are open along the ray from the LE
 - Holes cut along rays from the light centre, so wall thickness never narrows the beam.
 - Islands with no path to a rim are removed. A pattern that cuts a shell into rings is blocked.
 - Thin webs found by morphological opening; holes too small to print anywhere are filled.
-- FDM overhangs on cylinder walls: hole edges facing the bed flatter than 45°, in runs too wide to bridge, with the bed end taken cap-down. Twisted slots lean at atan(1 / twist) at lamp height, so keep the twist at or below 1.00 to print without supports.
+- FDM overhangs on cylinder walls: hole edges facing the bed flatter than 45°, in runs too wide to bridge, with the bed end taken cap-down. Twisted slots lean at atan(1 / twist) at lamp height, so keep the twist at or below 1.00 to print without supports. Spheres aren't checked for overhangs.
 - Clearance between shells, radially and between caps; the emitter must fit inside the inner shell.
 - FDM and SLS profiles. Spheres can be split at the equator with a solid seam band.
 
@@ -90,9 +96,9 @@ The [tutorial](tutorial.html) walks one lamp from the first decision to print fi
 1. **Lamp:** table lamp or pendant.
 2. **Target:** where the pattern lands. This sets which way the emitter faces and whether the shells get top caps.
 3. **Light:** emitter type and size. The note gives the smallest opening that stays crisp.
-4. **Shells:** inner shape, radius and height; leave the outer shell auto-fitted with a 9 mm gap.
+4. **Shells:** one or two, then shape, radius and height; leave the outer shell auto-fitted with a 9 mm gap.
 5. **Pattern:** generator and its main sliders. Randomize with locks to explore.
-6. **Moiré:** detune the outer shell by 2 or 3 for broad lobes, or pair an independent pattern.
+6. **Moiré** (two shells): detune the outer shell by 2 or 3 for broad lobes, or pair an independent pattern.
 7. **Motion:** manual twist for a hand-turned lamp; bookmark the looks you like.
 8. **Make:** FDM, SLS or laser-cut sheet, check the status line, then **Export**: 3D print or laser cut, which shells, and caps attached, separate or left out.
 
@@ -103,7 +109,7 @@ The [tutorial](tutorial.html) walks one lamp from the first decision to print fi
 ```
 inner-shell.stl     one watertight part (lower/upper halves when split;
                     -wall, -top-cap and -bottom-cap when caps are separate)
-outer-shell.stl
+outer-shell.stl     (one-shell lamps give a single shell.stl)
 design.json         reopen with Open design
 interface.json      end diameters, cap planes, hub and bore radii, stem side, closest gap,
                     required clearance, twist periods, bookmarks
@@ -159,7 +165,7 @@ node tools/build.js   # writes index.html and tutorial.html
 node tools/test.js    # exits non-zero on any failure
 ```
 
-The harness builds every preset's shells, whole and split, and checks that each mesh is edge-manifold with genus equal to (open ends − 1) + holes. It also checks volumes against analytic values for blank shells, ray alignment of hole walls, cap planes, clearance and collision detection, auto-fit gaps, twist periods, STL size and the zip structure.
+The harness builds every preset's shells, whole and split, and checks that each mesh is edge-manifold with genus equal to (open ends − 1) + holes. It checks that the opening design and the single-shell presets come out clean, and that the newer generators stay watertight across their slider ranges. It also checks volumes against analytic values for blank shells, ray alignment of hole walls, cap planes, clearance and collision detection, auto-fit gaps, twist periods, STL size and the zip structure.
 
 For headless screenshots, `index.html?frames=N` caps soft-shadow refinement at N frames.
 
@@ -172,7 +178,9 @@ For headless screenshots, `index.html?frames=N` caps soft-shadow refinement at N
 - **Material:** matte black PETG or ASA. PLA softens around 60 °C, and light colours glow.
 - **Laser cuts straight through:** holes in a sheet have walls square to it, not along the rays. Light arriving at elevation ψ loses about t × tan ψ of opening, which is 1.4 mm at 60° on 0.8 mm sheet; the preview models ray-aligned holes, so thinner sheet stays closer to it.
 - **Laser instead of FDM for twisted walls:** steeply twisted slots (twist above about 0.8) overhang past what FDM can bridge and fail as spaghetti. Laser-cut walls avoid the problem entirely; use 0.5–1 mm polypropylene or black card and the laser-cut sheet profile.
-- **FDM:** print capped cylinders cap-down; no supports needed. With separate caps, print the wall tubes upright and the cap discs flat; the discs sit on the tube ends at the joint planes listed in `interface.json`. Slots on vertical walls print cleanly. Rings and dots leave overhanging hole tops (no teardrop shaping yet). Split spheres throw a dark ring from the seam band; spheres suit SLS better.
+- **Which patterns suit FDM:** the leaf and lotus shade presets pass the overhang check, so they shouldn't need supports; keep the leaf vein spread at or below 30°. Girih stars and faceted rosettes have flat straps that overhang, so print them SLS or resin, or laser cut the cylinder versions.
+- **Coloured shadows:** use three separate single-colour dies 3–4 mm apart on one board. An RGB package with its dies closer together gives thinner colour edges. Colours mix back to white where all three reach.
+- **FDM:** print capped cylinders cap-down; no supports needed. A shell capped at both ends in one piece has nothing under its upper cap, so export its caps separately. With separate caps, print the wall tubes upright and the cap discs flat; the discs sit on the tube ends at the joint planes listed in `interface.json`. Slots on vertical walls print cleanly. Rings and dots leave overhanging hole tops (no teardrop shaping yet). Split spheres throw a dark ring from the seam band; spheres suit SLS better.
 - **Light:** Luminus SST-20 2700K CRI 95 on a 10 mm copper board, on an aluminium stem at the shell centre (±3 mm). Mean Well LDD-700L at 350–700 mA from a certified 24 V adapter, dimmed with its analogue input to avoid PWM flicker on moving shadows.
 - **Twist:** run the outer shell's bottom rim on a printed V-groove race with 6 mm BBs, with felt drag. Put rim ticks at quarters of the twist period shown in the Motion step.
 
