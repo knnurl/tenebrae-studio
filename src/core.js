@@ -222,11 +222,10 @@ const GENS = {
     prepare(ctx, p) {
       const C = cellField(ctx, Math.round(p.N), 0.3, Math.round(p.seed)), n = Math.round(p.arms), h = TAU / n, rMin = 2, D = [];
       const r0 = Math.max(rMin / (p.size * h / 2), (rMin + p.web / 2) / Math.sin(h / 2));
-      let maxR = 0;
       const add = (phi, s, r) => { // shrink a dot until it clears the others and the rims, and drop it if nothing useful is left
         const rho = ctx.rhoAt(s); r = Math.min(r, s - ctx.sLo - p.web / 2, ctx.sHi - s - p.web / 2);
         for (const o of D) { if (r < rMin) return; r = Math.min(r, Math.hypot(rho * wrapPi(o.phi - phi), o.s - s) - o.r - p.web); }
-        if (r >= rMin) { D.push({ phi: ((phi % TAU) + TAU) % TAU, s, r }); maxR = Math.max(maxR, r); }
+        if (r >= rMin) D.push({ phi: ((phi % TAU) + TAU) % TAU, s, r });
       };
       for (const q of C.pts) add(q.phi, q.s, r0 * (1 - p.size * h / 2) - p.web);
       for (let row = 0, R = r0; R < C.spacing * 1.2; R = r0 * Math.exp(++row * h)) for (const q of C.pts) for (let a = 0; a < n; a++) {
@@ -238,7 +237,7 @@ const GENS = {
       // Small dots fill the gaps between swirls.
       const area = TAU * ctx.Ro * (ctx.sHi - ctx.sLo);
       for (const q of fibPoints(ctx, Math.min(6000, Math.round(area / 16)), rMin + p.web / 2, 0, 1).pts) add(q.phi, q.s, 1.2 * rMin);
-      return dotField(ctx, D, Math.max(4, C.spacing / 4), maxR);
+      return dotField(ctx, D);
     },
   },
   girih: {
@@ -348,13 +347,13 @@ const GENS = {
   },
 };
 
-// Face normals of the solids, as unnormalised directions.
+// Face normals of the solids, as unnormalised directions, and how often each solid repeats in a turn about the lamp's axis.
 const SOLIDS = (() => {
   const g = (1 + Math.sqrt(5)) / 2, pm = [1, -1], cyc = ([a, b, c]) => [[a, b, c], [b, c, a], [c, a, b]];
   return {
-    box: { sides: 4, normals: pm.flatMap(a => cyc([0, 0, a])) },
-    dodeca: { sides: 5, normals: pm.flatMap(a => pm.flatMap(b => cyc([0, a, b * g]))) },
-    icosa: { sides: 3, normals: [...pm.flatMap(a => pm.flatMap(b => pm.map(c => [a, b, c]))), ...pm.flatMap(a => pm.flatMap(b => cyc([0, a / g, b * g])))] },
+    box: { sides: 4, turn: 4, normals: pm.flatMap(a => cyc([0, 0, a])) },
+    dodeca: { sides: 5, turn: 2, normals: pm.flatMap(a => pm.flatMap(b => cyc([0, a, b * g]))) },
+    icosa: { sides: 3, turn: 2, normals: [...pm.flatMap(a => pm.flatMap(b => pm.map(c => [a, b, c]))), ...pm.flatMap(a => pm.flatMap(b => cyc([0, a / g, b * g])))] },
   };
 })();
 
@@ -377,12 +376,23 @@ function cellField(ctx, N, jitter, seed) {
   } };
 }
 
-// Round holes: distance to the nearest of a set of {phi, s, r}.
-function dotField(ctx, pts, spacing, maxR) {
-  const H = makeHash(ctx, pts, spacing), search = FORCE + 1 + maxR;
+// Round holes: distance to the nearest of a set of {phi, s, r}. Rows are filled one at a time, so each keeps only the dots that reach it, by sector.
+function dotField(ctx, pts) {
+  let row = -1, n = 1, rho = 1, sectors = [];
+  const start = j => {
+    row = j; rho = Math.max(ctx.rho[j], 1e-3); n = Math.ceil(TAU * rho / 4); sectors = Array.from({ length: n }, () => []);
+    for (const q of pts) {
+      const dy = q.s - ctx.bandS[j], reach = q.r + FORCE; if (Math.abs(dy) >= reach) continue;
+      const w = Math.sqrt(reach * reach - dy * dy) / rho * n / TAU, c = q.phi * n / TAU, lo = Math.floor(c - w), hi = Math.min(lo + n - 1, Math.floor(c + w));
+      for (let k = lo; k <= hi; k++) sectors[((k % n) + n) % n].push(q);
+    }
+  };
   return (phi, j) => {
+    if (j !== row) start(j);
     let best = FORCE;
-    H.query(phi, ctx.bandS[j], ctx.rho[j], search, (q, dx, dy) => { const v = Math.sqrt(dx * dx + dy * dy) - q.r; if (v < best) best = v; });
+    for (const q of sectors[((Math.floor(phi * n / TAU) % n) + n) % n]) {
+      const dx = rho * wrapPi(q.phi - phi), dy = q.s - ctx.bandS[j], v = Math.sqrt(dx * dx + dy * dy) - q.r; if (v < best) best = v;
+    }
     return best;
   };
 }
@@ -1048,6 +1058,7 @@ function beatInfo(patA, patB, mirror, rpmA, rpmB) {
 function twistPeriods(patB, capB) {
   const gcd = (a, b) => b ? gcd(b, a % b) : a;
   const per = p => {
+    if (p && p.gen === 'facets') return 360 / (SOLIDS[p.params.solid] || SOLIDS.dodeca).turn;
     if (!p || !GENS[p.gen].azimuthal) return null;
     let n = Math.round(p.params[GENS[p.gen].count]);
     if (p.gen === 'rings') n = gcd(Math.max(0, n), Math.max(0, Math.round(p.params.bridges)));

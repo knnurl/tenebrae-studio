@@ -23,6 +23,7 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
   const side = k => ONE() ? 'Shell' : k ? 'Outer' : 'Inner', shellName = k => ONE() ? 'Shell' : side(k) + ' shell';
   const fileName = k => ONE() ? 'shell' : k ? 'outer-shell' : 'inner-shell';
   const allOk = () => shellIdx().every(k => G[k] && G[k].ok);
+  const unchecked = () => S.process.profile === 'FDM' && shellIdx().some(k => S.shells[k].shape === 'sphere'); // overhangs are checked on cylinder walls only
   const closestGap = () => ONE() ? Infinity : clearanceGap(G[0], G[1]);
 
   // ---------- controls ----------
@@ -123,6 +124,7 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     S.shells.forEach((sh, k) => { sh.cap.bore = fromTop ? STEM_BORE[k] : 0; sh.capBot.bore = fromTop ? 0 : STEM_BORE[k]; });
   }
   const MOUNT_Z = { table: 900, pendant: 1900 };
+  const ledSpan = () => 2 * S.source.spacing / Math.sqrt(3) + (S.source.type === 'disc' || S.source.type === 'sphere' ? S.source.size : 0); // circle round the three LEDs
   const EMIT = { point: 'Point', disc: 'LED die', line: 'Filament', sphere: 'Frosted bulb' };
   const FACING = { up: 'facing up', down: 'facing down', omni: 'all round' };
   function lightSummary() {
@@ -203,8 +205,8 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     side.scrollTop = top;
   }
   function patSummary(p) {
-    const g = GENS[p.gen], v = p.params[p.gen][g.count];
-    return `${g.label}, ${Math.round(v)}`;
+    const g = GENS[p.gen], P = p.params[p.gen], c = g.params.find(q => q.type === 'choice');
+    return `${g.label}, ${c ? c.options.find(o => o[0] === P[c.k])[1].toLowerCase() : Math.round(P[g.count])}`;
   }
 
   function shellsSection(b) {
@@ -435,18 +437,18 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     const bad = notes.filter(x => x.bad).length + shellIdx().filter(k => G[k] && !G[k].ok).length;
     const flags = [0, 1].reduce((n, k) => n + (G[k] && G[k].stats ? G[k].stats.thin + G[k].stats.small + G[k].stats.overhang : 0), 0);
     UI.makeNote.textContent = bad ? `${bad} blocking issue${bad > 1 ? 's' : ''}. See the notes under the checks table.` :
-      flags ? `Exportable, with ${flags} flagged feature${flags > 1 ? 's' : ''} to review in the checks table.` : 'All checks pass. Export when the preview looks right.';
+      flags ? `Exportable, with ${flags} flagged feature${flags > 1 ? 's' : ''} to review in the checks table.` : unchecked() ? 'The checks pass, but they don’t cover overhangs on spheres. See the notes under the checks table.' : 'All checks pass. Export when the preview looks right.';
   }
   function periodText() {
     const o = ONE() ? 0 : 1, capped = S.shells[o].cap.on, tp = twistPeriods(effectivePatterns(S)[o], capped ? effectiveCaps(S)[o] : null), name = ONE() ? 'The shell' : 'The outer shell';
-    const d = v => v === null ? 'no short repeat' : v === 0 ? 'unchanged by twist' : `repeats every ${num(v, 0.01)}°`;
-    if (capped && tp.wall === tp.cap) return `${name}'s look ${d(tp.wall)} of twist, walls and cap together.`;
+    const d = v => v === null ? 'has no short repeat' : v === 0 ? 'is unchanged by twist' : `repeats every ${num(v, 0.01)}° of twist`;
+    if (capped && tp.wall === tp.cap) return `${name}'s look ${d(tp.wall)}${tp.wall ? ', walls and cap together' : ''}.`;
     return `${name}'s wall ${d(tp.wall)}` + (capped ? `; its cap ${d(tp.cap)}.` : '.');
   }
   function lobeHint() {
     if (!UI.lobes) return;
     const [pa, pb] = effectivePatterns(S), bi = beatInfo(pa, pb, S.link.mirror, 0, 0);
-    UI.lobes.textContent = !bi ? 'Different generators: the room shows their product, with no single beat count.' :
+    UI.lobes.textContent = !bi ? (pa.gen === pb.gen ? 'This pattern doesn’t repeat evenly around the shell' : 'Different generators') + ': the room shows the two shells’ product, with no single beat count.' :
       bi.lobes === 0 ? 'Counts match, so there is no beat: twisting shifts the whole field at once.' :
       `${bi.lobes} moiré lobe${bi.lobes > 1 ? 's' : ''} around the room. Twisting moves them ${num(bi.amp, 0.1)}× faster than the shell turns.`;
   }
@@ -520,6 +522,7 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     const inner = S.shells[0], outer = S.shells[1], two = !ONE(), inName = two ? 'inner shell' : 'shell';
     if (stemEnd(inner).on && !stemEnd(inner).bore) notes.push({ bad: true, t: `The stem can't reach the light: the ${inName}'s ${endName} cap has no bore. Give it one under Shells, Advanced.` });
     else if (stemEnd(inner).on && stemEnd(inner).bore < 5.5) notes.push({ bad: false, t: `The ${inName}'s ${endName} bore (${num(2 * stemEnd(inner).bore, 0.5)} mm across) is too small to pass a 10 mm LED board; the LED would have to be fitted after the stem.` });
+    else if (stemEnd(inner).on && S.source.rgb && ledSpan() > 2 * stemEnd(inner).bore) notes.push({ bad: false, t: `The three LEDs span ${num(ledSpan(), 0.1)} mm, too wide to pass the ${inName}'s ${endName} bore (${num(2 * stemEnd(inner).bore, 0.5)} mm across). Move them closer together, or widen the bore under Shells, Advanced.` });
     if (two && stemEnd(outer).on && !stemEnd(outer).bore) notes.push({ bad: true, t: `The stem can't pass the outer shell: its ${endName} cap has no bore.` });
     if (S.process.profile === 'FDM' && inner.shape === 'cylinder' && inner.cap.on && inner.capBot.on && !sepCaps(S, 0)) notes.push({ bad: false, t: `The ${inName} is one piece capped at both ends, so on FDM its upper cap has nothing under it. Choose separate caps in the Export menu.` });
     if (two && outer.cap.on && outer.capBot.on && !sepCaps(S, 1)) notes.push({ bad: false, t: 'The outer shell is capped at both ends, so it exports as two halves split at the light’s plane that close around the inner shell. Exporting caps as separate parts avoids the split and its seam line.' });
@@ -546,6 +549,7 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     }
     if (shellIdx().some(k => sepCaps(S, k))) notes.push({ bad: false, t: 'Caps export as separate discs. Assemble the tubes around the light first, then fit the caps onto the tube ends.' });
     if (S.process.profile === 'FDM' && shellIdx().some(k => (S.shells[k].cap.on || S.shells[k].capBot.on) && S.shells[k].shape === 'cylinder') && !S.process.capsSeparate) notes.push({ bad: false, t: 'Print capped cylinders cap-down: the flat cap needs no support.' });
+    if (unchecked()) notes.push({ bad: false, t: 'Overhangs are not checked on spheres. Printed seam-down, a sphere’s wall leans flatter than 45° towards its open end, so look at the slicer’s preview and expect supports there.' });
   }
 
   // ---------- mask strip & checks ----------
@@ -803,7 +807,7 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
         : 'Only the wall tubes are exported, with flat joint rings at the capped ends.');
     }
     const act = el('div', { class: 'act' });
-    const why = UI.blocked || (laser && spheres.length ? "Spheres can't be laser cut flat. Export the cylinder shell only, or choose 3D print." : '');
+    const why = UI.blocked || (laser && spheres.length ? "Spheres can't be laser cut flat. " + (ONE() ? 'Choose 3D print, or a cylinder under Shells.' : 'Export the cylinder shell only, or choose 3D print.') : '');
     act.append(el('button', { class: 'btn primary', type: 'button', id: 'doExport', disabled: why ? '' : false, onclick: () => { closeMenu(); exportPack(); } }, laser ? 'Export cut files' : 'Export print files'));
     if (why) act.append(el('p', { class: 'why' }, why));
     act.append(el('button', { class: 'btn', type: 'button', onclick: () => { closeMenu(); savePreview(); } }, 'Save preview image (PNG)'));
@@ -887,7 +891,7 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
         report.push(`${name}: ${c.F} triangles, ${c.ok ? 'watertight' : 'CHECK FAILED'} (open edges ${c.badEdges}, genus ${c.genus}, expected ${c.expectGenus} for ${part.holes} holes)`);
         files.push({ name, data: stlBinary(m, name) });
       }
-      for (const k of shellIdx()) { const s = G[k].stats; report.push(`${side(k)}: ${s.holes} holes, ${Math.round(s.open * 100)}% open, ${s.dropped} islands removed, ${s.thin} thin webs, ${s.small} undersized holes left, ${s.filled} filled` + (S.process.profile === 'FDM' ? `, ${s.overhang} overhangs under 45° ${s.ohBed === 'cap' ? 'with each half cap-down' : `with the ${s.ohBed} end on the bed`}` : '')); }
+      for (const k of shellIdx()) { const s = G[k].stats; report.push(`${side(k)}: ${s.holes} holes, ${Math.round(s.open * 100)}% open, ${s.dropped} islands removed, ${s.thin} thin webs, ${s.small} undersized holes left, ${s.filled} filled` + (S.process.profile !== 'FDM' ? '' : G[k].sph ? ', overhangs not checked on spheres' : `, ${s.overhang} overhangs under 45° ${s.ohBed === 'cap' ? 'with each half cap-down' : `with the ${s.ohBed} end on the bed`}`)); }
       for (const n of notes) report.push((n.bad ? 'ERROR ' : 'NOTE ') + n.t);
       const enc = new TextEncoder();
       files.push({ name: 'design.json', data: enc.encode(JSON.stringify(S, null, 2)) });
@@ -932,7 +936,7 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
   $('#file').addEventListener('change', e => {
     const f = e.target.files[0]; if (!f) return;
     const rd = new FileReader();
-    rd.onload = () => { try { S = loadDesign(JSON.parse(rd.result)); UI.lastProfile = S.process.profile; renderSidebar(); R && (R.setRoom(S.room.W, S.room.D, S.room.H), R.setEmitter(S.source)); build(false); setView(UI.view); toast('Design loaded.'); } catch (err) { toast('That file is not a Tenebrae design: ' + err.message, true); } };
+    rd.onload = () => { try { S = loadDesign(JSON.parse(rd.result)); UI.lastProfile = S.process.profile; UI.undo = null; renderSidebar(); R && (R.setRoom(S.room.W, S.room.D, S.room.H), R.setEmitter(S.source)); build(false); setView(UI.view); changed('motion'); toast('Design loaded.'); } catch (err) { toast('Could not open that design: ' + err.message, true); } };
     rd.readAsText(f); e.target.value = '';
   });
   new ResizeObserver(() => { paintMasks(); dirty(); }).observe($('#maskbox'));

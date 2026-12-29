@@ -146,9 +146,13 @@ function capFollowsBot(st, k) { return (st.link.mode === 'linked' ? st.shells[0]
 function capFollows(st, k) { return (st.link.mode === 'linked' ? st.shells[0] : st.shells[k]).cap.follow; }
 // Load a saved design. Caps saved before "follow" existed kept their own pattern.
 function loadDesign(raw) {
+  if (!raw || !Array.isArray(raw.shells)) throw new Error('it has no shells in it.');
+  for (const sh of raw.shells) for (const q of [sh, sh && sh.cap, sh && sh.capBot]) {
+    const g = q && q.pattern && q.pattern.gen; if (g && !GENS[g]) throw new Error(`this version has no “${g}” pattern.`);
+  }
   const S = mergeDeep(defaultState(), raw);
-  if (raw && !raw.fit) S.fit.auto = false;
-  (raw && raw.shells || []).forEach((sh, k) => {
+  if (!raw.fit) S.fit.auto = false;
+  raw.shells.forEach((sh, k) => {
     const T = S.shells[k]; if (!T || !sh) return;
     if (sh.cap && !('follow' in sh.cap)) T.cap.follow = false;
     if (sh.cap && !('bore' in sh.cap)) T.cap.bore = 0;          // saved before bores existed: solid hub

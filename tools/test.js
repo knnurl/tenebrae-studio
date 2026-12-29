@@ -3,7 +3,7 @@
 const fs = require('fs'), os = require('os'), path = require('path');
 const root = path.join(__dirname, '..'), strip = f => fs.readFileSync(path.join(root, 'src', f), 'utf8').replace(/\nif \(typeof module[\s\S]*$/, '\n');
 const bundlePath = path.join(os.tmpdir(), 'tenebrae-bundle.js');
-fs.writeFileSync(bundlePath, strip('core.js') + strip('state.js') + 'module.exports={genDefaults,fieldContours,flatParts,printedCap,svgOf,dxfOf,polyArea,shellProfile,profileVolume,profileClosed,effectiveCapsBot,capFollowsBot,mkCap,tableUplightState,GENS,buildShell,buildMesh,checkMesh,stlBinary,zipStore,crc32,clearanceGap,sourceInside,beatInfo,twistPeriods,PRESETS,effectivePatterns,effectiveCaps,capFollows,loadDesign,defaultState,helixState,fitOuter,fibPoints,wrapPi,TAU,DEG};');
+fs.writeFileSync(bundlePath, strip('core.js') + strip('state.js') + 'module.exports={genDefaults,fieldContours,flatParts,printedCap,svgOf,dxfOf,polyArea,shellProfile,profileVolume,profileClosed,effectiveCapsBot,capFollowsBot,mkCap,mkShell,tableUplightState,GENS,buildShell,buildMesh,checkMesh,stlBinary,zipStore,crc32,clearanceGap,sourceInside,beatInfo,twistPeriods,PRESETS,effectivePatterns,effectiveCaps,capFollows,loadDesign,defaultState,helixState,fitOuter,fibPoints,wrapPi,TAU,DEG};');
 const X = require(bundlePath);
 let fails = 0;
 const check = (name, cond, info='') => { console.log((cond?'PASS ':'FAIL ')+name+(info?'  '+info:'')); if(!cond) fails++; };
@@ -120,6 +120,8 @@ for (const pr of X.PRESETS) {
   const old = JSON.parse(JSON.stringify(X.helixState())); delete old.fit; delete old.plan; delete old.lamp; old.shells[1].R = 71.25;
   const L = X.loadDesign(old);
   check('old design loads with auto-fit off and outer shell untouched', L.fit.auto === false && L.shells[1].R === 71.25);
+  const refused = raw => { try { X.loadDesign(raw); return ''; } catch (e) { return e.message; } }, odd = JSON.parse(JSON.stringify(X.defaultState())); odd.shells[0].capBot.pattern.gen = 'notyet';
+  check('files that are not designs, or use an unknown pattern, are refused', /no shells/.test(refused({ name: 'x' })) && /no shells/.test(refused(null)) && /notyet/.test(refused(odd)));
 }
 // Opening design: the uploaded file, plus bottom caps and pendant stem bores, with the slots eased to print without supports
 {
@@ -131,6 +133,13 @@ for (const pr of X.PRESETS) {
   check('opening design: settings, bottom caps and top stem bores', same && geo === '50,-82.5,119.5,76,-108.5,145.5' && caps === 'true/6/true/0 true/4.5/true/0' && JSON.stringify(d.shells[0].pattern.params.slots) === JSON.stringify({ N: 31, twist: 0.85, wobA: 0, wobK: 1.5, duty: 0.5 }), geo + ' | ' + caps);
   const up = X.PRESETS.filter(p => p.group === 'Table uplights');
   check('every table-uplight preset carries an upward die and table mount', up.length === 7 && up.every(p => p.source && p.source.emit === 'up' && p.mount === 'table'), up.map(p => p.name).join(' | '));
+}
+// Faceted rosettes look the same again after the stated twist, and not after half of it
+for (const solid of ['box', 'dodeca', 'icosa']) {
+  const st = X.tableUplightState(); st.shells[0] = X.mkShell('sphere', 60, 3, -50, 50, 4, 4, 'facets', { solid });
+  const at = phase => { st.shells[0].pattern.phase = phase; return X.buildShell(st.shells[0], X.effectivePatterns(st)[0], { res: 1.4, minWeb: 2, minHole: 3 }).field; };
+  const per = X.twistPeriods(X.effectivePatterns(st)[0], null).wall, F = at(0), moved = q => { const g = at(q); let n = 0; for (let i = 0; i < F.length; i++) n += (g[i] < 0) !== (F[i] < 0); return n / F.length; };
+  check(`facets ${solid}: repeats every ${per}°`, moved(per) < 1e-3 && moved(per / 2) > 0.2, `moved ${moved(per).toFixed(4)} and ${moved(per / 2).toFixed(2)}`);
 }
 // Presets that must come out clean, built the way the studio builds them for FDM
 {
