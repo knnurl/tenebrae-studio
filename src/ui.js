@@ -18,6 +18,14 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
   let G = [null, null], notes = [];
   const downloads = (window.claude && window.claude.use) ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null);
 
+  // One shell or two. With one, only shells[0] is built, checked, drawn and exported.
+  const ONE = () => S.lamp.shells === 'one', shellIdx = () => ONE() ? [0] : [0, 1];
+  const side = k => ONE() ? 'Shell' : k ? 'Outer' : 'Inner', shellName = k => ONE() ? 'Shell' : side(k) + ' shell';
+  const fileName = k => ONE() ? 'shell' : k ? 'outer-shell' : 'inner-shell';
+  const allOk = () => shellIdx().every(k => G[k] && G[k].ok);
+  const unchecked = () => S.process.profile === 'FDM' && shellIdx().some(k => S.shells[k].shape === 'sphere'); // overhangs are checked on cylinder walls only
+  const closestGap = () => ONE() ? Infinity : clearanceGap(G[0], G[1]);
+
   // ---------- controls ----------
   let uid = 0;
   function num(v, step) { const d = step >= 1 ? 0 : step >= 0.1 ? 1 : 2; return (+v).toFixed(d); }
@@ -116,10 +124,12 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     S.shells.forEach((sh, k) => { sh.cap.bore = fromTop ? STEM_BORE[k] : 0; sh.capBot.bore = fromTop ? 0 : STEM_BORE[k]; });
   }
   const MOUNT_Z = { table: 900, pendant: 1900 };
+  const ledSpan = () => 2 * S.source.spacing / Math.sqrt(3) + (S.source.type === 'disc' || S.source.type === 'sphere' ? S.source.size : 0); // circle round the three LEDs
   const EMIT = { point: 'Point', disc: 'LED die', line: 'Filament', sphere: 'Frosted bulb' };
   const FACING = { up: 'facing up', down: 'facing down', omni: 'all round' };
   function lightSummary() {
     const s = S.source;
+    if (s.rgb) return `Red, green and blue, ${num(s.spacing, 0.1)} mm apart`;
     return s.type === 'line' ? `Filament, ${s.length} mm` : s.type === 'point' ? `Point, ${FACING[s.emit]}` : `${EMIT[s.type]} ${num(s.size, 0.1)} mm, ${FACING[s.emit]}`;
   }
 
@@ -149,14 +159,19 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
       if (S.source.type === 'disc' || S.source.type === 'sphere') slider(b, S.source.type === 'disc' ? 'Emitter diameter (mm)' : 'Bulb diameter (mm)', S.source, 'size', 0.5, 80, 0.1, 'light', { after: sharpHint });
       if (S.source.type === 'line') slider(b, 'Filament length (mm)', S.source, 'length', 4, 80, 1, 'light');
       UI.sharp = note(b, ''); sharpHint();
+      check(b, 'Red, green and blue LEDs (coloured shadows)', S.source, 'rgb', 'light', true);
+      if (S.source.rgb) {
+        slider(b, 'Distance between the LEDs (mm)', S.source, 'spacing', 1, 15, 0.1, 'light', { after: rgbHint });
+        UI.rgb = note(b, ''); rgbHint();
+      }
       if (ADV()) {
         select(b, 'Emission', S.source, 'emit', [['omni', 'All directions'], ['up', 'Upward half'], ['down', 'Downward half']], 'light');
         slider(b, 'Height above shell centre (mm)', S.source, 'z', -40, 40, 0.5, 'light');
-        select(b, 'Colour temperature', S.source, 'color', [['warm', '2700 K'], ['neutral', '4000 K'], ['cool', '6500 K']], 'light');
+        if (!S.source.rgb) select(b, 'Colour temperature', S.source, 'color', [['warm', '2700 K'], ['neutral', '4000 K'], ['cool', '6500 K']], 'light');
       }
     });
 
-    section('shells', 4, 'Shells', () => { const [A, B] = S.shells; const t = A.cap.on || B.cap.on, bt = A.capBot.on || B.capBot.on; return `${A.shape === 'sphere' ? 'Spheres' : 'Cylinders'}, ${+A.R.toFixed(1)} and ${+B.R.toFixed(1)} mm${t && bt ? ', capped both ends' : t ? ', top capped' : bt ? ', bottom capped' : ''}`; }, shellsSection);
+    section('shells', 4, 'Shells', () => { const use = shellIdx().map(k => S.shells[k]), t = use.some(x => x.cap.on), bt = use.some(x => x.capBot.on); return `${use[0].shape === 'sphere' ? 'Sphere' : 'Cylinder'}${use.length > 1 ? 's' : ''}, ${use.map(x => +x.R.toFixed(1)).join(' and ')} mm${t && bt ? ', capped both ends' : t ? ', top capped' : bt ? ', bottom capped' : ''}`; }, shellsSection);
     section('pattern', 5, 'Pattern', () => patSummary(S.shells[0].pattern), b => {
       const A = S.shells[0];
       b.append(el('div', { class: 'btnrow' },
@@ -173,9 +188,9 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
       }
       note(b, 'Randomize changes the visible, unlocked sliders here and in the moiré step, and keeps the first result that passes the print checks.');
     });
-    section('link', 6, 'Moiré', () => S.link.mode === 'linked' ? `Linked, detune ${S.link.detune > 0 ? '+' : ''}${S.link.detune}${S.link.mirror ? ', mirrored' : ''}` : 'Independent', linkSection);
+    section('link', 6, 'Moiré', () => ONE() ? 'Off, one shell' : S.link.mode === 'linked' ? `Linked, detune ${S.link.detune > 0 ? '+' : ''}${S.link.detune}${S.link.mirror ? ', mirrored' : ''}` : 'Independent', linkSection);
     section('motion', 7, 'Motion', () => ({ static: 'Static', manual: 'Manual twist', motor: 'Motor' })[S.motion.mode], motionSection);
-    section('make', 8, 'Make', () => `${S.process.profile}, ${G[0] && G[1] && G[0].ok && G[1].ok && !notes.some(x => x.bad) ? 'ready to export' : 'needs attention'}`, makeSection);
+    section('make', 8, 'Make', () => `${S.process.profile}, ${allOk() && !notes.some(x => x.bad) ? 'ready to export' : 'needs attention'}`, makeSection);
     section('view', 0, 'Preview', () => `Exposure ${num(S.room.exposure, 0.05)}`, b => {
       slider(b, 'Exposure', S.room, 'exposure', 0.05, 6, 0.05, 'light');
       if (ADV()) {
@@ -190,28 +205,31 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     side.scrollTop = top;
   }
   function patSummary(p) {
-    const g = GENS[p.gen], v = p.params[p.gen][g.count];
-    return `${g.label}, ${Math.round(v)}`;
+    const g = GENS[p.gen], P = p.params[p.gen], c = g.params.find(q => q.type === 'choice');
+    return `${g.label}, ${c ? c.options.find(o => o[0] === P[c.k])[1].toLowerCase() : Math.round(P[g.count])}`;
   }
 
   function shellsSection(b) {
     const [A, B] = S.shells;
+    select(b, 'Shells', S.lamp, 'shells', [['two', 'Two, for moiré'], ['one', 'One, for clear shadows']], 'geom', true);
+    if (ONE()) note(b, 'The room shows this shell’s own pattern. A second shell would break detailed patterns up.');
     select(b, 'Shape', A, 'shape', [['cylinder', 'Cylinder'], ['sphere', 'Sphere']], 'geom', true, v => { B.shape = v; });
     slider(b, 'Radius (mm)', A, 'R', 15, 250, 0.5, 'geom');
     slider(b, 'Top, above the light (mm)', A, 'zTop', 0, 300, 0.5, 'geom');
     slider(b, 'Bottom, below the light (mm)', A, 'zBot', -300, 0, 0.5, 'geom');
     check(b, 'Top caps', A.cap, 'on', 'geom', true, v => { B.cap.on = v; applyStem(); });
     check(b, 'Bottom caps', A.capBot, 'on', 'geom', true, v => { B.capBot.on = v; applyStem(); });
-    check(b, 'Fit outer shell automatically', S.fit, 'auto', 'geom', true, v => { if (v) S.fit.gap = Math.max(2, +(B.R - A.R - A.t).toFixed(1)); });
-    if (S.fit.auto) slider(b, 'Gap between shells (mm)', S.fit, 'gap', 2, 40, 0.5, 'geom');
+    if (!ONE()) check(b, 'Fit outer shell automatically', S.fit, 'auto', 'geom', true, v => { if (v) S.fit.gap = Math.max(2, +(B.R - A.R - A.t).toFixed(1)); });
+    if (ONE()) { /* no outer shell to place */ }
+    else if (S.fit.auto) slider(b, 'Gap between shells (mm)', S.fit, 'gap', 2, 40, 0.5, 'geom');
     else {
       slider(b, 'Outer radius (mm)', B, 'R', 15, 260, 0.5, 'geom');
       slider(b, 'Outer top, above the light (mm)', B, 'zTop', 0, 320, 0.5, 'geom');
     }
     if (!ADV()) return;
-    for (const k of [0, 1]) {
+    for (const k of shellIdx()) {
       const sh = S.shells[k];
-      b.append(el('h3', { class: 'sub' }, k ? 'Outer shell' : 'Inner shell'));
+      b.append(el('h3', { class: 'sub' }, shellName(k)));
       if (k === 1 && S.fit.auto) {
         note(b, 'Fitted from the inner shell and the gap. Untick “Fit outer shell automatically” to edit it. Its stem bores stay editable:');
         if (sh.cap.on) slider(b, 'Outer top bore radius (mm)', sh.cap, 'bore', 0, 40, 0.5, 'geom');
@@ -234,6 +252,7 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     for (const q of GENS[pat.gen].params) {
       if (!ADV() && !q.basic) continue;
       if (q.type === 'bool') check(b, q.label, P, q.k, 'geom');
+      else if (q.type === 'choice') select(b, q.label, P, q.k, q.options, 'geom');
       else slider(b, q.label, P, q.k, q.min, q.max, q.step, 'geom', { lock: `${who}.${pat.gen}.${q.k}` });
     }
     if (ADV()) {
@@ -244,6 +263,8 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
 
   function linkSection(b) {
     const B = S.shells[1];
+    UI.lobes = null;
+    if (ONE()) { note(b, 'Moiré needs two shells. Choose two under Shells to bring it back.'); return; }
     select(b, 'Outer pattern', S.link, 'mode', [['linked', 'Same as inner, detuned'], ['independent', 'Independent']], 'geom', true);
     if (S.link.mode === 'linked') {
       const key = GENS[S.shells[0].pattern.gen].count;
@@ -269,10 +290,10 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
       if (v !== 'motor') { UI.playing = false; UI.animA = UI.animB = 0; }
     });
     UI.period = UI.beat = null;
-    if (S.motion.mode === 'static') { note(b, 'The shells stay as assembled. Choose manual twist or motor to explore how they move.'); return; }
+    if (S.motion.mode === 'static') { note(b, ONE() ? 'The shell stays as assembled. Choose manual twist or motor to explore how it moves.' : 'The shells stay as assembled. Choose manual twist or motor to explore how they move.'); return; }
     if (S.motion.mode === 'manual') {
       const snap = v => S.motion.snap > 0 ? Math.round(v / S.motion.snap) * S.motion.snap : v;
-      const off = slider(b, 'Outer shell twist (°)', S.motion, 'offset', -180, 180, 0.1, 'motion', { snap });
+      const off = slider(b, ONE() ? 'Shell twist (°)' : 'Outer shell twist (°)', S.motion, 'offset', -180, 180, 0.1, 'motion', { snap });
       const bm = el('div', { class: 'marks' });
       const drawMarks = () => {
         bm.innerHTML = '';
@@ -285,8 +306,8 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
       UI.period = note(b, '');
       if (ADV()) slider(b, 'Detent step (°, 0 = free)', S.motion, 'snap', 0, 30, 0.5, 'motion');
     } else {
-      slider(b, 'Inner shell speed (rpm)', S.motion, 'rpmA', -15, 15, 0.05, 'motion');
-      slider(b, 'Outer shell speed (rpm)', S.motion, 'rpmB', -15, 15, 0.05, 'motion');
+      slider(b, ONE() ? 'Shell speed (rpm)' : 'Inner shell speed (rpm)', S.motion, 'rpmA', -15, 15, 0.05, 'motion');
+      if (!ONE()) slider(b, 'Outer shell speed (rpm)', S.motion, 'rpmB', -15, 15, 0.05, 'motion');
       b.append(el('div', { class: 'btnrow' },
         el('button', { class: 'btn', id: 'play', onclick: () => { UI.playing = !UI.playing; $('#play').textContent = UI.playing ? 'Pause spin' : 'Play spin'; dirty(); } }, UI.playing ? 'Pause spin' : 'Play spin'),
         el('button', { class: 'btn ghost', onclick: () => { UI.animA = UI.animB = 0; dirty(); } }, 'Reset spin')));
@@ -318,13 +339,18 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     rings: { pitch: [3, 12], K: [0, 12], amp: [0, 4], duty: [0.3, 0.55], bridges: [6, 24], bridgeW: [2.5, 4] },
     phyllo: { N: [150, 900], size: [0.4, 0.75], grad: [-0.5, 0.5] },
     voronoi: { N: [80, 500], web: [2.4, 5], jitter: [0.2, 0.9], seed: [1, 999] },
+    leaf: { N: [16, 60], pitch: [6.5, 11], duty: [0.45, 0.65], spread: [5, 30], curve: [0.2, 0.8], web: [2.8, 4], seed: [1, 999] },
+    swirl: { N: [4, 14], arms: [10, 20], lean: [-0.5, 0.5], size: [0.6, 0.8], web: [2.6, 3.2], seed: [1, 999] },
+    girih: { N: [4, 10], angle: [54, 68], web: [2.8, 4], nest: [0, 2] },
+    lotus: { N: [5, 14], aspect: [1.6, 2.8], veins: [0, 7], web: [2.8, 3.6] },
+    facets: { petals: [1, 3], frame: [4, 9], web: [2.8, 3.6] },
     superformula: { N: [8, 40], rows: [3, 12], m: [2, 9], n1: [0.3, 4], n2: [0.3, 4], n3: [0.3, 4], size: [0.5, 0.85], grad: [-0.5, 0.5], spin: [-30, 30] },
   };
   // Keep random counts within what the shell can print: roughly 7 mm per slot, 12 mm per lattice cell, 8 mm per dot.
   function niceRange(gen, q, sh) {
     let [lo, hi] = (NICE[gen] || {})[q.k] || [q.min, q.max];
     const Ro = sh.R + sh.t, circ = 2 * Math.PI * Ro, area = circ * Math.max(20, sh.zTop - sh.zBot);
-    const cap = { slots: { N: circ / 7 }, superformula: { N: circ / 12 }, phyllo: { N: area / 64 }, voronoi: { N: area / 144 } }[gen];
+    const cap = { slots: { N: circ / 7 }, superformula: { N: circ / 12 }, girih: { N: circ / 36 }, lotus: { N: circ / 24 }, phyllo: { N: area / 64 }, voronoi: { N: area / 144 } }[gen];
     if (cap && cap[q.k]) hi = Math.max(lo, Math.min(hi, Math.floor(cap[q.k])));
     if (gen === 'rings' && q.k === 'pitch') lo = Math.max(lo, 7 / Ro * 180 / Math.PI);
     return [lo, Math.max(lo, hi)];
@@ -334,7 +360,7 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     const [A, B] = S.shells, T = [{ pat: A.pattern, who: 'A' }];
     if (A.cap.on && !A.cap.follow) T.push({ pat: A.cap.pattern, who: 'Acap' });
     if (A.capBot.on && !A.capBot.follow) T.push({ pat: A.capBot.pattern, who: 'Abot' });
-    if (S.link.mode === 'independent') {
+    if (!ONE() && S.link.mode === 'independent') {
       T.push({ pat: B.pattern, who: 'B' });
       if (B.cap.on && !B.cap.follow) T.push({ pat: B.cap.pattern, who: 'Bcap' });
       if (B.capBot.on && !B.capBot.follow) T.push({ pat: B.capBot.pattern, who: 'Bbot' });
@@ -355,19 +381,20 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
           const pat = part === 'cap' ? sh.cap.pattern : part === 'bot' ? sh.capBot.pattern : sh.pattern;
           const P = pat.params[pat.gen];
           for (const q of GENS[pat.gen].params) {
-            if (q.type === 'bool' || (!ADV() && !q.basic) || UI.locks.includes(`${t.who}.${pat.gen}.${q.k}`)) continue;
+            if (q.type || (!ADV() && !q.basic) || UI.locks.includes(`${t.who}.${pat.gen}.${q.k}`)) continue;
             const [lo, hi] = niceRange(pat.gen, q, tmp.shells[t.who[0] === 'A' ? 0 : 1]);
             P[q.k] = Math.min(q.max, Math.max(q.min, Math.round((lo + Math.random() * (hi - lo)) / q.step) * q.step));
             changedN++;
           }
         }
-        if (tmp.link.mode === 'linked' && !UI.locks.includes('link.detune')) { tmp.link.detune = DETUNES[Math.floor(Math.random() * DETUNES.length)]; changedN++; }
+        if (!ONE() && tmp.link.mode === 'linked' && !UI.locks.includes('link.detune')) { tmp.link.detune = DETUNES[Math.floor(Math.random() * DETUNES.length)]; changedN++; }
         if (!changedN) break;
         if (tmp.fit.auto) fitOuter(tmp);
         const pats = effectivePatterns(tmp), caps = effectiveCaps(tmp), capsB = effectiveCapsBot(tmp);
-        const g = [0, 1].map(k => buildShell(tmp.shells[k], pats[k], optsFor(tmp, k, Math.max(1.0, S.res * 1.6), caps, capsB)));
+        const g = shellIdx().map(k => buildShell(tmp.shells[k], pats[k], optsFor(tmp, k, Math.max(1.0, S.res * 1.6), caps, capsB)));
         // filled holes count against a candidate: a pattern whose holes all got filled is not a lamp
-        const score = g.reduce((n, x) => n + (x.ok && x.stats.holes > 0 ? x.stats.thin + x.stats.small + x.stats.filled + x.stats.dropped + x.stats.overhang : 1000), 0) + (clearanceGap(g[0], g[1]) < S.process.clearance ? 1000 : 0);
+        const filled = (x, k) => GENS[pats[k].gen].slivers && x.stats.filled < x.stats.holes ? 0 : x.stats.filled;
+        const score = g.reduce((n, x, k) => n + (x.ok && x.stats.holes > 0 ? x.stats.thin + x.stats.small + filled(x, k) + x.stats.dropped + x.stats.overhang : 1000), 0) + (g[1] && clearanceGap(g[0], g[1]) < S.process.clearance ? 1000 : 0);
         if (score < bestScore) { bestScore = score; best = cand; }
         if (score === 0) break;
       }
@@ -397,6 +424,9 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     else if (s.type === 'line') UI.sharp.textContent = 'A filament blurs edges along its length and stays sharp across it: vertical slots stay crisp, horizontal rings blur.';
     else UI.sharp.textContent = `Edges stay crisp where openings are at least 5× the emitter: ${num(5 * s.size, 0.5)} mm here. Smaller openings project as soft blobs.`;
   }
+  function rgbHint() {
+    if (UI.rgb) UI.rgb.textContent = `Each LED throws its own shadow, so edges split into colours. Openings wider than about ${num(S.source.spacing, 0.1)} mm keep a white middle; narrower ones split into separate red, green and blue images.`;
+  }
   function triHint() {
     if (!UI.triNote || !G[0]) return;
     const t = (G[0].stats ? G[0].stats.estTris : 0) + (G[1] && G[1].stats ? G[1].stats.estTris : 0);
@@ -404,21 +434,21 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
   }
   function makeHint() {
     if (!UI.makeNote) return;
-    const bad = notes.filter(x => x.bad).length + [0, 1].filter(k => G[k] && !G[k].ok).length;
+    const bad = notes.filter(x => x.bad).length + shellIdx().filter(k => G[k] && !G[k].ok).length;
     const flags = [0, 1].reduce((n, k) => n + (G[k] && G[k].stats ? G[k].stats.thin + G[k].stats.small + G[k].stats.overhang : 0), 0);
     UI.makeNote.textContent = bad ? `${bad} blocking issue${bad > 1 ? 's' : ''}. See the notes under the checks table.` :
-      flags ? `Exportable, with ${flags} flagged feature${flags > 1 ? 's' : ''} to review in the checks table.` : 'All checks pass. Export when the preview looks right.';
+      flags ? `Exportable, with ${flags} flagged feature${flags > 1 ? 's' : ''} to review in the checks table.` : unchecked() ? 'The checks pass, but they don’t cover overhangs on spheres. See the notes under the checks table.' : 'All checks pass. Export when the preview looks right.';
   }
   function periodText() {
-    const tp = twistPeriods(effectivePatterns(S)[1], S.shells[1].cap.on ? effectiveCaps(S)[1] : null);
-    const d = v => v === null ? 'no short repeat' : v === 0 ? 'unchanged by twist' : `repeats every ${num(v, 0.01)}°`;
-    if (S.shells[1].cap.on && tp.wall === tp.cap) return `The outer shell's look ${d(tp.wall)} of twist, walls and cap together.`;
-    return `Outer wall ${d(tp.wall)}` + (S.shells[1].cap.on ? `; outer cap ${d(tp.cap)}.` : '.');
+    const o = ONE() ? 0 : 1, capped = S.shells[o].cap.on, tp = twistPeriods(effectivePatterns(S)[o], capped ? effectiveCaps(S)[o] : null), name = ONE() ? 'The shell' : 'The outer shell';
+    const d = v => v === null ? 'has no short repeat' : v === 0 ? 'is unchanged by twist' : `repeats every ${num(v, 0.01)}° of twist`;
+    if (capped && tp.wall === tp.cap) return `${name}'s look ${d(tp.wall)}${tp.wall ? ', walls and cap together' : ''}.`;
+    return `${name}'s wall ${d(tp.wall)}` + (capped ? `; its cap ${d(tp.cap)}.` : '.');
   }
   function lobeHint() {
     if (!UI.lobes) return;
     const [pa, pb] = effectivePatterns(S), bi = beatInfo(pa, pb, S.link.mirror, 0, 0);
-    UI.lobes.textContent = !bi ? 'Different generators: the room shows their product, with no single beat count.' :
+    UI.lobes.textContent = !bi ? (pa.gen === pb.gen ? 'This pattern doesn’t repeat evenly around the shell' : 'Different generators') + ': the room shows the two shells’ product, with no single beat count.' :
       bi.lobes === 0 ? 'Counts match, so there is no beat: twisting shifts the whole field at once.' :
       `${bi.lobes} moiré lobe${bi.lobes > 1 ? 's' : ''} around the room. Twisting moves them ${num(bi.amp, 0.1)}× faster than the shell turns.`;
   }
@@ -426,6 +456,7 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     lobeHint();
     if (UI.period) UI.period.textContent = periodText();
     if (!UI.beat) return;
+    if (ONE()) { UI.beat.textContent = `The room pattern turns with the shell, at ${num(S.motion.rpmA, 0.01)} rpm.`; return; }
     const [pa, pb] = effectivePatterns(S), bi = beatInfo(pa, pb, S.link.mirror, S.motion.rpmA, S.motion.rpmB);
     UI.beat.textContent = !bi || bi.lobes === 0 ? 'No single beat to track with these patterns.' :
       Math.abs(bi.rate) > 1e-6 ? `The room pattern turns at ${num(bi.rate, 0.01)} rpm.` : 'The room pattern is still.';
@@ -470,7 +501,7 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     const res = draft ? Math.min(2.5, S.res * 2) : S.res;
     if (S.fit.auto) fitOuter(S);
     const pats = effectivePatterns(S), caps = effectiveCaps(S), capsB = effectiveCapsBot(S);
-    G = [0, 1].map(k => buildShell(S.shells[k], pats[k], opts(k, res, caps, capsB)));
+    G = [0, 1].map(k => ONE() && k ? null : buildShell(S.shells[k], pats[k], opts(k, res, caps, capsB)));
     G.draft = draft;
     crossChecks();
     if (R) { R.setShell(0, G[0]); R.setShell(1, G[1]); }
@@ -479,25 +510,27 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
   }
   function crossChecks() {
     notes = [];
-    for (const k of [0, 1]) for (const e of (G[k] ? G[k].errors : [])) notes.push({ bad: true, t: `${k ? 'Outer' : 'Inner'} shell: ${e}` });
-    for (const k of [0, 1]) for (const w of (G[k] ? G[k].warnings : [])) notes.push({ bad: false, t: `${k ? 'Outer' : 'Inner'} shell: ${w}` });
+    for (const k of [0, 1]) for (const e of (G[k] ? G[k].errors : [])) notes.push({ bad: true, t: `${shellName(k)}: ${e}` });
+    for (const k of [0, 1]) for (const w of (G[k] ? G[k].warnings : [])) notes.push({ bad: false, t: `${shellName(k)}: ${w}` });
     if (G[0] && G[1] && G[0].ok && G[1].ok) {
       const gap = clearanceGap(G[0], G[1]);
       if (gap < S.process.clearance) notes.push({ bad: true, t: gap < 0 ? `Shells overlap by ${num(-gap, 0.01)} mm. Grow the outer radius or shrink the inner shell.` : `Shells are ${num(gap, 0.01)} mm apart; the process needs ${S.process.clearance} mm to rotate freely.` });
       else if (gap < Infinity) notes.push({ bad: false, ok: true, t: `Closest gap between shells: ${num(gap, 0.1)} mm.` });
     }
-    if (G[0] && !sourceInside(G[0], S.source)) notes.push({ bad: true, t: 'The emitter pokes through the inner shell or its cap. Shrink it or move it.' });
+    if (G[0] && !sourceInside(G[0], S.source)) notes.push({ bad: true, t: 'The emitter pokes through the shell around it or its cap. Shrink it or move it.' });
     const stemTop = S.lamp.mount === 'pendant', stemEnd = sh => stemTop ? sh.cap : sh.capBot, endName = stemTop ? 'top' : 'bottom';
-    const inner = S.shells[0], outer = S.shells[1];
-    if (stemEnd(inner).on && !stemEnd(inner).bore) notes.push({ bad: true, t: `The stem can't reach the light: the inner shell's ${endName} cap has no bore. Give it one under Shells, Advanced.` });
-    else if (stemEnd(inner).on && stemEnd(inner).bore < 5.5) notes.push({ bad: false, t: `The inner ${endName} bore (${num(2 * stemEnd(inner).bore, 0.5)} mm across) is too small to pass a 10 mm LED board; the LED would have to be fitted after the stem.` });
-    if (stemEnd(outer).on && !stemEnd(outer).bore) notes.push({ bad: true, t: `The stem can't pass the outer shell: its ${endName} cap has no bore.` });
-    if (outer.cap.on && outer.capBot.on && !sepCaps(S, 1)) notes.push({ bad: false, t: 'The outer shell is capped at both ends, so it exports as two halves split at the light’s plane that close around the inner shell. Exporting caps as separate parts avoids the split and its seam line.' });
-    if (tabbedCaps(S) && (inner.cap.on || inner.capBot.on)) {
+    const inner = S.shells[0], outer = S.shells[1], two = !ONE(), inName = two ? 'inner shell' : 'shell';
+    if (stemEnd(inner).on && !stemEnd(inner).bore) notes.push({ bad: true, t: `The stem can't reach the light: the ${inName}'s ${endName} cap has no bore. Give it one under Shells, Advanced.` });
+    else if (stemEnd(inner).on && stemEnd(inner).bore < 5.5) notes.push({ bad: false, t: `The ${inName}'s ${endName} bore (${num(2 * stemEnd(inner).bore, 0.5)} mm across) is too small to pass a 10 mm LED board; the LED would have to be fitted after the stem.` });
+    else if (stemEnd(inner).on && S.source.rgb && ledSpan() > 2 * stemEnd(inner).bore) notes.push({ bad: false, t: `The three LEDs span ${num(ledSpan(), 0.1)} mm, too wide to pass the ${inName}'s ${endName} bore (${num(2 * stemEnd(inner).bore, 0.5)} mm across). Move them closer together, or widen the bore under Shells, Advanced.` });
+    if (two && stemEnd(outer).on && !stemEnd(outer).bore) notes.push({ bad: true, t: `The stem can't pass the outer shell: its ${endName} cap has no bore.` });
+    if (S.process.profile === 'FDM' && inner.shape === 'cylinder' && inner.cap.on && inner.capBot.on && !sepCaps(S, 0)) notes.push({ bad: false, t: `The ${inName} is one piece capped at both ends, so on FDM its upper cap has nothing under it. Choose separate caps in the Export menu.` });
+    if (two && outer.cap.on && outer.capBot.on && !sepCaps(S, 1)) notes.push({ bad: false, t: 'The outer shell is capped at both ends, so it exports as two halves split at the light’s plane that close around the inner shell. Exporting caps as separate parts avoids the split and its seam line.' });
+    if (two && tabbedCaps(S) && (inner.cap.on || inner.capBot.on)) {
       const gap = outer.R - (inner.R + inner.t), need = S.export.flange + S.process.clearance;
       if (gap < need) notes.push({ bad: true, block: true, t: `The inner caps' ${S.export.flange} mm flange doesn't fit the ${num(gap, 0.1)} mm gap between the shells. Shrink the flange or widen the gap.` });
     }
-    if (printedCaps(S)) { // printed caps grow past the model: lips around each wall end, plates thickened outwards
+    if (two && printedCaps(S)) { // printed caps grow past the model: lips around each wall end, plates thickened outwards
       const box = [0, 1].map(k => {
         const sh = S.shells[k], E = S.export, a = sh.R - E.fit - E.lip, e = sh.R + sh.t + E.fit + E.lip, P = Math.max(sh.t, E.plate), out = [];
         if (sh.cap.on) { const zc = sh.zTop - sh.t; out.push([0, e, zc, zc + P], [a, e, zc - E.depth, zc]); }
@@ -514,8 +547,9 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
       const Rm = inner.R + inner.t / 2, space = Math.PI * Rm / S.export.tabs;
       if (S.export.tabW / 2 + S.export.stripW / 2 > space) notes.push({ bad: false, t: 'The seam backing strip overlaps the nearest tabs. Use fewer or narrower tabs, or a narrower strip.' });
     }
-    if (sepCaps(S, 0) || sepCaps(S, 1)) notes.push({ bad: false, t: 'Caps export as separate discs. Assemble the tubes around the light first, then fit the caps onto the tube ends.' });
-    if (S.process.profile === 'FDM' && S.shells.some(sh => (sh.cap.on || sh.capBot.on) && sh.shape === 'cylinder') && !S.process.capsSeparate) notes.push({ bad: false, t: 'Print capped cylinders cap-down: the flat cap needs no support.' });
+    if (shellIdx().some(k => sepCaps(S, k))) notes.push({ bad: false, t: 'Caps export as separate discs. Assemble the tubes around the light first, then fit the caps onto the tube ends.' });
+    if (S.process.profile === 'FDM' && shellIdx().some(k => (S.shells[k].cap.on || S.shells[k].capBot.on) && S.shells[k].shape === 'cylinder') && !S.process.capsSeparate) notes.push({ bad: false, t: 'Print capped cylinders cap-down: the flat cap needs no support.' });
+    if (unchecked()) notes.push({ bad: false, t: 'Overhangs are not checked on spheres. Printed seam-down, a sphere’s wall leans flatter than 45° towards its open end, so look at the slicer’s preview and expect supports there.' });
   }
 
   // ---------- mask strip & checks ----------
@@ -542,13 +576,13 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     cv.width = w * dpr; cv.height = h * dpr; cv.style.width = w + 'px'; cv.style.height = h + 'px';
     const cx = cv.getContext('2d'); cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, w, h);
     const cs = getComputedStyle(document.documentElement);
-    const lab = 18, gap = 14, colW = (w - gap) / 2;
-    [0, 1].forEach(k => {
+    const lab = 18, gap = 14, colW = ONE() ? w : (w - gap) / 2;
+    shellIdx().forEach(k => {
       const x = k * (colW + gap), img = maskImg[k], g = G[k];
       cx.fillStyle = cs.getPropertyValue('--ink-2'); cx.font = '500 13px "Barlow Semi Condensed", system-ui, sans-serif';
       const parts = g && g.ok ? [g.capB && 'bottom cap', 'wall', g.cap && 'top cap'].filter(Boolean) : [];
       // Longest title that fits the column; phones only have room for the name.
-      const name = (k ? 'Outer shell' : 'Inner shell') + ', unwrapped', half = g && g.ok && g.split ? '; two halves' : '';
+      const name = shellName(k) + ', unwrapped', half = g && g.ok && g.split ? '; two halves' : '';
       const ps = parts.length > 1 ? ': ' + parts.join(', ') : '';
       const titles = [name + ps + (ps ? ', bottom to top' : '') + half, name + ps + half, name + ps, name + half];
       cx.fillText(titles.find(t => cx.measureText(t).width <= colW) || name, x, 13);
@@ -562,10 +596,10 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     const t = $('#checks'); t.innerHTML = '';
     const row = (name, f, cls) => {
       const tr = el('tr', {}, el('th', { scope: 'row' }, name));
-      for (const k of [0, 1]) { const g = G[k], v = g && g.stats ? f(g) : '—'; tr.append(el('td', { class: cls && g && g.stats ? cls(g) : '' }, v)); }
+      for (const k of shellIdx()) { const g = G[k], v = g && g.stats ? f(g) : '—'; tr.append(el('td', { class: cls && g && g.stats ? cls(g) : '' }, v)); }
       t.append(tr);
     };
-    t.append(el('tr', {}, el('th', {}, ''), el('th', { scope: 'col' }, 'Inner'), el('th', { scope: 'col' }, 'Outer')));
+    t.append(el('tr', {}, el('th', {}, ''), ...shellIdx().map(k => el('th', { scope: 'col' }, side(k)))));
     row('Status', g => g.ok ? (G.draft ? 'Draft' : 'Ready') : 'Blocked', g => g.ok ? 'ok' : 'bad');
     row('Holes', g => g.stats.holes);
     row('Open area', g => Math.round(g.stats.open * 100) + '%');
@@ -573,11 +607,11 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     row(`Webs under ${S.process.minWeb} mm`, g => g.stats.thin, g => g.stats.thin ? 'warn' : '');
     if (S.process.fillSmall) row(`Holes filled (under ${S.process.minHole} mm)`, g => g.stats.filled, g => g.stats.filled ? 'odd' : '');
     else row(`Holes under ${S.process.minHole} mm`, g => g.stats.small, g => g.stats.small ? 'odd' : '');
-    if (S.process.profile === 'FDM') row('Overhangs under 45°', g => g.stats.overhang, g => g.stats.overhang ? 'warn' : '');
+    if (S.process.profile === 'FDM') row('Overhangs under 45°', g => g.sph ? 'not checked' : g.stats.overhang, g => g.stats.overhang ? 'warn' : '');
     row('Triangles', g => (g.stats.estTris / 1e6).toFixed(2) + ' M');
     const n = $('#notes'); n.innerHTML = '';
     for (const x of notes) n.append(el('li', { class: x.bad ? 'bad' : x.ok ? 'ok' : 'warn' }, x.t));
-    const blocked = !(G[0] && G[0].ok && G[1] && G[1].ok) || notes.some(x => x.block || (x.bad && /overlap/.test(x.t)));
+    const blocked = !allOk() || notes.some(x => x.block || (x.bad && /overlap/.test(x.t)));
     UI.blocked = blocked ? (notes.find(x => x.block) || notes.find(x => x.bad) || {}).t || 'Fix the blocked shell first.' : '';
     if (!$('#exportMenu').hidden) renderExportMenu();
   }
@@ -633,7 +667,7 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     requestAnimationFrame(loop);
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     if (!R) return;
-    if (UI.playing && S.motion.mode === 'motor' && (S.motion.rpmA || S.motion.rpmB)) { UI.animA += S.motion.rpmA * 6 * dt; UI.animB += S.motion.rpmB * 6 * dt; needReset = true; }
+    if (UI.playing && S.motion.mode === 'motor' && (S.motion.rpmA || (!ONE() && S.motion.rpmB))) { UI.animA += S.motion.rpmA * 6 * dt; UI.animB += S.motion.rpmB * 6 * dt; needReset = true; }
     const dpr = Math.min(1.5, devicePixelRatio || 1);
     const w = Math.max(2, Math.round(canvas.clientWidth * dpr)), h = Math.max(2, Math.round(canvas.clientHeight * dpr));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; needReset = true; }
@@ -645,8 +679,9 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     const eye = camEye(), tgt = cam.tgt;
     const vp = M4.mul(M4.persp(62 * Math.PI / 180, w / h, 5, 30000), M4.look(eye, tgt, [0, 0, 1]));
     const jit = accN === 0 || !R.floatOK ? [0, 0] : [(Math.random() - 0.5) * 2 / w, (Math.random() - 0.5) * 2 / h];
-    R.draw({ vp, lamp: [0, 0, S.room.lampZ], rot: [UI.animA * DEG, (S.motion.offset + UI.animB) * DEG], src: S.source,
-      samples: UI.playing ? 16 : 8, frame: accN, power: 2.5e6, lightCol: LIGHT[S.source.color], ambient: S.room.ambient,
+    const samples = S.source.rgb ? (UI.playing ? 15 : 9) : UI.playing ? 16 : 8; // the three colours take turns, so a multiple of three
+    R.draw({ vp, lamp: [0, 0, S.room.lampZ], rot: [(UI.animA + (ONE() ? S.motion.offset : 0)) * DEG, (S.motion.offset + UI.animB) * DEG], src: S.source,
+      samples, frame: accN, power: 2.5e6, lightCol: S.source.rgb ? [1, 1, 1] : LIGHT[S.source.color], ambient: S.room.ambient,
       exposure: S.room.exposure, jitter: jit, count: accN });
     if (UI.shot) { const f = UI.shot; UI.shot = null; f(); }  // capture in the same frame as the draw
     accN++;
@@ -671,28 +706,28 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     const prof = (sh, Rs, z) => sh.shape === 'sphere' ? Math.sqrt(Math.max(0, Rs * Rs - z * z)) : Rs;
     return {
       units: 'mm', note: 'Mating dimensions for the stem, bearings and detents you design in CAD. Shell axis is z; the light centre is the origin.',
-      shells: [0, 1].map(k => {
+      shells: shellIdx().map(k => {
         const sh = S.shells[k], g = G[k], R0 = sh.R, R1 = sh.R + sh.t;
         const end = z => ({ z: +z.toFixed(3), innerDiameter: +(2 * prof(sh, R0, z)).toFixed(3), outerDiameter: +(2 * prof(sh, R1, z)).toFixed(3) });
         const top = g.cap ? { cap: true, outerPlaneZ: g.zTop, innerPlaneZ: +(g.zTop - sh.t).toFixed(3), hubRadius: sh.cap.hub, boreRadius: sh.cap.bore, outerDiameterAtTop: +(2 * g.rhoC).toFixed(3) } : Object.assign({ cap: false }, end(g.zTop));
         const bottom = g.capB ? { cap: true, outerPlaneZ: g.zBot, innerPlaneZ: +(g.zBot + sh.t).toFixed(3), hubRadius: sh.capBot.hub, boreRadius: sh.capBot.bore, outerDiameterAtBottom: +(2 * g.rhoCB).toFixed(3) } : Object.assign({ cap: false }, end(g.zBot));
-        return { role: k ? 'outer' : 'inner', shape: sh.shape, innerRadius: R0, wall: sh.t, bottom, top, stemFrom: S.lamp.mount === 'pendant' ? 'top' : 'bottom', separateCaps: !!(g.sepT || g.sepB),
+        return { role: ONE() ? 'single' : k ? 'outer' : 'inner', shape: sh.shape, innerRadius: R0, wall: sh.t, bottom, top, stemFrom: S.lamp.mount === 'pendant' ? 'top' : 'bottom', separateCaps: !!(g.sepT || g.sepB),
           joints: (g.sepT || g.sepB) ? { topPlaneZ: g.sepT ? +(g.zTop - sh.t).toFixed(3) : null, bottomPlaneZ: g.sepB ? +(g.zBot + sh.t).toFixed(3) : null, ringInnerDiameter: 2 * sh.R, ringOuterDiameter: +(2 * (sh.R + sh.t)).toFixed(3) } : null, splitAtEquator: g.split, seamBand: g.split ? S.process.seam : 0 };
       }),
-      closestGap: +gap.toFixed(3), requiredClearance: S.process.clearance,
-      twistPeriodDeg: twistPeriods(effectivePatterns(S)[1], S.shells[1].cap.on ? effectiveCaps(S)[1] : null),
-      motion: { outerTwistDeg: S.motion.offset, detentStepDeg: S.motion.snap, bookmarksDeg: S.motion.bookmarks, rpmInner: S.motion.rpmA, rpmOuter: S.motion.rpmB },
+      closestGap: ONE() ? null : +gap.toFixed(3), requiredClearance: S.process.clearance,
+      twistPeriodDeg: (o => twistPeriods(effectivePatterns(S)[o], S.shells[o].cap.on ? effectiveCaps(S)[o] : null))(ONE() ? 0 : 1),
+      motion: { [ONE() ? 'twistDeg' : 'outerTwistDeg']: S.motion.offset, detentStepDeg: S.motion.snap, bookmarksDeg: S.motion.bookmarks, ...(ONE() ? { rpm: S.motion.rpmA } : { rpmInner: S.motion.rpmA, rpmOuter: S.motion.rpmB }) },
       source: S.source,
     };
   }
   // ---------- export menu ----------
   const EX = () => S.export;
-  const shellSet = () => ({ both: [0, 1], inner: [0], outer: [1] })[EX().shells] || [0, 1];
+  const shellSet = () => ONE() ? [0] : ({ both: [0, 1], inner: [0], outer: [1] })[EX().shells] || [0, 1];
   const capsMode = () => EX().omitCaps ? 'omit' : capsApart(S) ? 'separate' : 'attached';
   const anyCaps = () => shellSet().some(k => S.shells[k].cap.on || S.shells[k].capBot.on);
   function exportSummary() {
     const f = EX().format === 'laser' ? 'laser cut' : '3D print', c = { attached: 'caps attached', separate: 'caps separate', omit: 'caps left out' }[capsMode()];
-    return `${f}, ${EX().shells === 'both' ? 'both shells' : EX().shells + ' shell'}${anyCaps() ? ', ' + c : ''}`;
+    return `${f}, ${ONE() ? 'one shell' : EX().shells === 'both' ? 'both shells' : EX().shells + ' shell'}${anyCaps() ? ', ' + c : ''}`;
   }
   function exportChanged(geom) {
     if (geom) build(false);
@@ -715,7 +750,7 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
       if (v === 'stl' && S.process.profile === 'Laser') { S.process.profile = 'FDM'; Object.assign(S.process, PROFILES.FDM); UI.lastProfile = 'FDM'; toast('Process set back to FDM.'); }
       exportChanged(true);
     });
-    seg('Shells', [['both', 'Both'], ['inner', 'Inner'], ['outer', 'Outer']], EX().shells, v => { EX().shells = v; exportChanged(false); });
+    if (!ONE()) seg('Shells', [['both', 'Both'], ['inner', 'Inner'], ['outer', 'Outer']], EX().shells, v => { EX().shells = v; exportChanged(false); });
     if (anyCaps()) seg('Caps', [['attached', 'Attached', laser ? 'Laser-cut caps are always separate discs' : ''], ['separate', 'Separate'], ['omit', 'Leave out']], capsMode(), v => {
       S.process.capsSeparate = v !== 'attached'; EX().omitCaps = v === 'omit'; exportChanged(true);
     });
@@ -772,7 +807,7 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
         : 'Only the wall tubes are exported, with flat joint rings at the capped ends.');
     }
     const act = el('div', { class: 'act' });
-    const why = UI.blocked || (laser && spheres.length ? "Spheres can't be laser cut flat. Export the cylinder shell only, or choose 3D print." : '');
+    const why = UI.blocked || (laser && spheres.length ? "Spheres can't be laser cut flat. " + (ONE() ? 'Choose 3D print, or a cylinder under Shells.' : 'Export the cylinder shell only, or choose 3D print.') : '');
     act.append(el('button', { class: 'btn primary', type: 'button', id: 'doExport', disabled: why ? '' : false, onclick: () => { closeMenu(); exportPack(); } }, laser ? 'Export cut files' : 'Export print files'));
     if (why) act.append(el('p', { class: 'why' }, why));
     act.append(el('button', { class: 'btn', type: 'button', onclick: () => { closeMenu(); savePreview(); } }, 'Save preview image (PNG)'));
@@ -794,8 +829,8 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
       'Red = holes (cut first), blue = outlines (cut last). Everything is drawn as seen from outside the lamp.', ''];
     let total = 0, meshOK = true;
     for (const k of shellSet()) {
-      const g = G[k], who = k ? 'outer' : 'inner';
-      btn.textContent = `Tracing ${who} shell…`; await new Promise(r => setTimeout(r, 0));
+      const g = G[k], who = ONE() ? 'shell' : k ? 'outer' : 'inner';
+      btn.textContent = `Tracing ${shellName(k).toLowerCase()}…`; await new Promise(r => setTimeout(r, 0));
       const F = flatParts(g, { kerf: EX().kerf, strip: EX().strip, stripW: EX().stripW, joint: EX().joint, tabs: EX().tabs, tabW: EX().tabW, tabExtra: EX().tabExtra, flange: EX().flange, fit: EX().fit, depth: EX().depth });
       if (F.error) { report.push(`${who}: ${F.error}`); continue; }
       for (const p of F.parts) {
@@ -833,11 +868,11 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
     await new Promise(r => setTimeout(r, 30));
     try {
       clearTimeout(fullT); clearTimeout(buildT); build(false);
-      if (!(G[0].ok && G[1].ok)) { toast('Fix the blocked shell before exporting.', true); return; }
+      if (!allOk()) { toast('Fix the blocked shell before exporting.', true); return; }
       if (EX().format === 'laser') {
         const L = await exportLaser(btn), enc0 = new TextEncoder();
         L.files.push({ name: 'design.json', data: enc0.encode(JSON.stringify(S, null, 2)) });
-        L.files.push({ name: 'interface.json', data: enc0.encode(JSON.stringify(interfaceSpec(clearanceGap(G[0], G[1])), null, 2)) });
+        L.files.push({ name: 'interface.json', data: enc0.encode(JSON.stringify(interfaceSpec(closestGap()), null, 2)) });
         L.files.push({ name: 'checks.txt', data: enc0.encode(L.report.join('\n') + '\n') });
         btn.textContent = 'Packing…'; await new Promise(r => setTimeout(r, 0));
         if (!L.ok) toast('A printed cap failed its mesh check; see checks.txt in the zip.', true);
@@ -847,25 +882,25 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
       const keep = (k, part) => shellSet().includes(k) && !(EX().omitCaps && /cap$/.test(part.suffix || ''));
       const files = [], report = [`Tenebrae export, ${new Date().toISOString()}`, `Grid ${S.res} mm, process ${S.process.profile}, min web ${S.process.minWeb} mm, min hole ${S.process.minHole} mm`, ''];
       let allOK = true;
-      for (const k of [0, 1]) for (const part of G[k].parts) {
+      for (const k of shellIdx()) for (const part of G[k].parts) {
         if (!keep(k, part)) continue;
-        const name = `${k ? 'outer' : 'inner'}-shell${part.suffix ? '-' + part.suffix : ''}.stl`;
+        const name = `${fileName(k)}${part.suffix ? '-' + part.suffix : ''}.stl`;
         btn.textContent = `Meshing ${name}…`; await new Promise(r => setTimeout(r, 0));
         const m = buildMesh(G[k], part), c = checkMesh(m, part.holes, part.ends);
         allOK = allOK && c.ok;
         report.push(`${name}: ${c.F} triangles, ${c.ok ? 'watertight' : 'CHECK FAILED'} (open edges ${c.badEdges}, genus ${c.genus}, expected ${c.expectGenus} for ${part.holes} holes)`);
         files.push({ name, data: stlBinary(m, name) });
       }
-      for (const k of [0, 1]) { const s = G[k].stats; report.push(`${k ? 'Outer' : 'Inner'}: ${s.holes} holes, ${Math.round(s.open * 100)}% open, ${s.dropped} islands removed, ${s.thin} thin webs, ${s.small} undersized holes left, ${s.filled} filled` + (S.process.profile === 'FDM' ? `, ${s.overhang} overhangs under 45° ${s.ohBed === 'cap' ? 'with each half cap-down' : `with the ${s.ohBed} end on the bed`}` : '')); }
+      for (const k of shellIdx()) { const s = G[k].stats; report.push(`${side(k)}: ${s.holes} holes, ${Math.round(s.open * 100)}% open, ${s.dropped} islands removed, ${s.thin} thin webs, ${s.small} undersized holes left, ${s.filled} filled` + (S.process.profile !== 'FDM' ? '' : G[k].sph ? ', overhangs not checked on spheres' : `, ${s.overhang} overhangs under 45° ${s.ohBed === 'cap' ? 'with each half cap-down' : `with the ${s.ohBed} end on the bed`}`)); }
       for (const n of notes) report.push((n.bad ? 'ERROR ' : 'NOTE ') + n.t);
       const enc = new TextEncoder();
       files.push({ name: 'design.json', data: enc.encode(JSON.stringify(S, null, 2)) });
-      files.push({ name: 'interface.json', data: enc.encode(JSON.stringify(interfaceSpec(clearanceGap(G[0], G[1])), null, 2)) });
+      files.push({ name: 'interface.json', data: enc.encode(JSON.stringify(interfaceSpec(closestGap()), null, 2)) });
       // CAD profiles: one revolved outline per printed part, plus the Fusion script that turns them into bodies
       const profParts = [];
-      for (const k of [0, 1]) for (const part of G[k].parts) {
+      for (const k of shellIdx()) for (const part of G[k].parts) {
         if (!keep(k, part)) continue;
-        const name = `${k ? 'outer' : 'inner'}-shell${part.suffix ? '-' + part.suffix : ''}`, segments = shellProfile(G[k], part);
+        const name = `${fileName(k)}${part.suffix ? '-' + part.suffix : ''}`, segments = shellProfile(G[k], part);
         if (!profileClosed(segments)) { allOK = false; report.push(`${name} profile: CHECK FAILED (outline not closed)`); }
         profParts.push({ name, stl: name + '.stl', volume: +profileVolume(segments).toFixed(3), segments });
       }
@@ -888,8 +923,8 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
   PRESETS.forEach((p, i) => { const g = p.group || 'Studies'; if (!groups[g]) { groups[g] = el('optgroup', { label: g }); ps.append(groups[g]); } groups[g].append(el('option', { value: i }, p.name)); });
   ps.value = '';
   ps.addEventListener('change', () => {
-    const pr = PRESETS[+ps.value], p = pr.make(); S.shells = p.shells; S.link = p.link; S.fit = p.fit; S.plan = p.plan; S.motion.offset = 0; UI.animA = UI.animB = 0;
-    if (pr.source) { S.source = JSON.parse(JSON.stringify(pr.source)); R && R.setEmitter(S.source); }
+    const pr = PRESETS[+ps.value], p = pr.make(); S.shells = p.shells; S.link = p.link; S.fit = p.fit; S.plan = p.plan; S.lamp.shells = p.lamp.shells; S.motion.offset = 0; UI.animA = UI.animB = 0;
+    if (pr.source) { S.source = Object.assign({}, p.source, pr.source); R && R.setEmitter(S.source); }
     if (pr.mount) { S.lamp.mount = pr.mount; S.room.lampZ = pr.lampZ || MOUNT_Z[pr.mount]; R && R.setRoom(S.room.W, S.room.D, S.room.H); setView(UI.view); }
     UI.undo = null;
     renderSidebar(); build(false); changed('motion'); ps.blur();
@@ -901,7 +936,7 @@ const FUSION_PY = /*FUSION_PY*/'', FUSION_MANIFEST = /*FUSION_MANIFEST*/'';
   $('#file').addEventListener('change', e => {
     const f = e.target.files[0]; if (!f) return;
     const rd = new FileReader();
-    rd.onload = () => { try { S = loadDesign(JSON.parse(rd.result)); UI.lastProfile = S.process.profile; renderSidebar(); R && (R.setRoom(S.room.W, S.room.D, S.room.H), R.setEmitter(S.source)); build(false); setView(UI.view); toast('Design loaded.'); } catch (err) { toast('That file is not a Tenebrae design: ' + err.message, true); } };
+    rd.onload = () => { try { S = loadDesign(JSON.parse(rd.result)); UI.lastProfile = S.process.profile; UI.undo = null; renderSidebar(); R && (R.setRoom(S.room.W, S.room.D, S.room.H), R.setEmitter(S.source)); build(false); setView(UI.view); changed('motion'); toast('Design loaded.'); } catch (err) { toast('Could not open that design: ' + err.message, true); } };
     rd.readAsText(f); e.target.value = '';
   });
   new ResizeObserver(() => { paintMasks(); dirty(); }).observe($('#maskbox'));

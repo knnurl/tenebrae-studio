@@ -12,10 +12,10 @@ function mkShell(shape, R, t, zBot, zTop, rimBot, rimTop, gen, params, invert, c
 function tableUplightState() {
   const s = {
     v: 2,
-    lamp: { mount: 'table' },
+    lamp: { mount: 'table', shells: 'two' },
     plan: { target: 'ceiling' },
     fit: { auto: true, gap: 9 },
-    source: { type: 'disc', size: 1.4, length: 30, z: 0, emit: 'up', color: 'warm' },
+    source: { type: 'disc', size: 1.4, length: 30, z: 0, emit: 'up', color: 'warm', rgb: false, spacing: 4 },
     shells: [
       mkShell('cylinder', 50, 3, -25, 110, 25, 6, 'slots', { N: 36, duty: 0.45 }, false, { on: true, follow: true, hub: 24 }),
       mkShell('cylinder', 62, 3, -34, 122, 34, 6, 'slots', { N: 39, duty: 0.45 }, false, { on: true, follow: true, hub: 24 }),
@@ -58,22 +58,34 @@ function uplight(gen, params, link, cap) {
 function defaultState() {
   const s = tableUplightState();
   Object.assign(s, {
-    lamp: { mount: 'pendant' },
+    lamp: { mount: 'pendant', shells: 'two' },
     plan: { target: 'everywhere' },
     fit: { auto: true, gap: 23 },
-    source: { type: 'line', size: 1.4, length: 8, z: 10, emit: 'omni', color: 'warm' },
+    source: { type: 'line', size: 1.4, length: 8, z: 10, emit: 'omni', color: 'warm', rgb: false, spacing: 4 },
     link: { mode: 'linked', detune: 0, mirror: true },
     motion: { mode: 'motor', offset: 0, snap: 0, bookmarks: [], rpmA: 0.9, rpmB: 0 },
     process: { profile: 'FDM', minWeb: 2, minHole: 3, clearance: 0.4, split: true, seam: 4, fillSmall: true, capsSeparate: false },
     room: { W: 4900, D: 4150, H: 2700, lampZ: 940, exposure: 1, ambient: 0.015 },
     res: 0.7,
   });
+  // Twist 0.85 leans the slots at 50 degrees, which FDM prints without supports.
   // Pendant: the stem comes in from above, so the top caps carry the bores (inner passes the LED board, outer rides on an 8 mm stem).
-  s.shells[0] = mkShell('cylinder', 50, 3, -82.5, 119.5, 6, 6, 'slots', { N: 31, twist: 1.47, wobA: 0, wobK: 1.5, duty: 0.62 }, false, { on: true, follow: true, hub: 24, bore: 6 }, { on: true, follow: true, hub: 24 });
-  s.shells[1] = mkShell('cylinder', 76, 3, -108.5, 145.5, 6, 6, 'slots', { N: 30, twist: 1.2, duty: 0.45 }, false, { on: true, follow: true, hub: 24, bore: 4.5 }, { on: true, follow: true, hub: 24 });
+  s.shells[0] = mkShell('cylinder', 50, 3, -82.5, 119.5, 6, 6, 'slots', { N: 31, twist: 0.85, wobA: 0, wobK: 1.5, duty: 0.5 }, false, { on: true, follow: true, hub: 24, bore: 6 }, { on: true, follow: true, hub: 24 });
+  s.shells[1] = mkShell('cylinder', 76, 3, -108.5, 145.5, 6, 6, 'slots', { N: 30, twist: 0.85, duty: 0.45 }, false, { on: true, follow: true, hub: 24, bore: 4.5 }, { on: true, follow: true, hub: 24 });
   fitOuter(s);
   return s;
 }
+// One shell and an all-round die: the shell's own pattern lands in the room, with no moiré.
+function singleShell(shell) {
+  const s = tableUplightState();
+  s.lamp.shells = 'one'; s.plan.target = 'everywhere'; s.shells[0] = shell;
+  fitOuter(s);
+  return s;
+}
+const ALLROUND_SRC = { type: 'disc', size: 1.4, length: 30, z: 0, emit: 'omni', color: 'warm' }, RGB_SRC = Object.assign({}, ALLROUND_SRC, { rgb: true, spacing: 3 });
+const SHADE_CAP = { on: true, follow: true, hub: 24 };
+const leafShade = () => singleShell(mkShell('cylinder', 50, 3, -70, 95, 6, 6, 'leaf', {}, false, SHADE_CAP));
+const girihLantern = () => singleShell(mkShell('cylinder', 60, 3, -90, 90, 6, 6, 'girih', { N: 4 }, false, { on: true, follow: true, hub: 18, bore: 6 }));
 const UPLIGHT_SRC = { type: 'disc', size: 1.4, length: 30, z: 0, emit: 'up', color: 'warm' };
 function helixState() {
   const s = tableUplightState();
@@ -84,6 +96,15 @@ function helixState() {
 }
 const PRESETS = [
   { name: 'Mirrored spiral pendant (default)', group: 'Pendants', source: { type: 'line', size: 1.4, length: 8, z: 10, emit: 'omni', color: 'warm' }, mount: 'pendant', lampZ: 940, make: () => defaultState() },
+  { name: 'Leaf shade', group: 'Single shell', source: ALLROUND_SRC, mount: 'table', make: leafShade },
+  { name: 'Leaf shade, coloured shadows', group: 'Single shell', source: RGB_SRC, mount: 'table', make: leafShade },
+  { name: 'Lotus shade', group: 'Single shell', source: ALLROUND_SRC, mount: 'table', make: () => singleShell(mkShell('cylinder', 60, 3, -80, 105, 6, 6, 'lotus', { aspect: 2.1 }, false, SHADE_CAP)) },
+  { name: 'Swirling dots globe', group: 'Single shell', source: ALLROUND_SRC, mount: 'table', make: () => singleShell(mkShell('sphere', 65, 3, -58, 61, 4, 4, 'swirl', {})) },
+  { name: 'Box rosette lantern', group: 'Single shell', source: ALLROUND_SRC, mount: 'table', make: () => singleShell(mkShell('cylinder', 60, 3, -66, 66, 4, 4, 'facets', { solid: 'box' }, false, { on: true, follow: true, hub: 13 })) },
+  { name: 'Girih star lantern', group: 'Single shell', source: ALLROUND_SRC, mount: 'pendant', make: girihLantern },
+  { name: 'Girih star lantern, coloured shadows', group: 'Single shell', source: RGB_SRC, mount: 'pendant', make: girihLantern },
+  { name: 'Dodecahedron rosette globe', group: 'Single shell', source: ALLROUND_SRC, mount: 'pendant', make: () => singleShell(mkShell('sphere', 65, 3, -61, 61, 3, 3, 'facets', {})) },
+  { name: 'Icosahedron rosette globe', group: 'Single shell', source: ALLROUND_SRC, mount: 'pendant', make: () => singleShell(mkShell('sphere', 75, 3, -71, 71, 3, 3, 'facets', { solid: 'icosa', frame: 4 })) },
   { name: 'Table uplight, auto-fitted', group: 'Table uplights', source: UPLIGHT_SRC, mount: 'table', make: () => tableUplightState() },
   { name: 'Uplight: phyllotaxis dots', group: 'Table uplights', source: UPLIGHT_SRC, mount: 'table', make: () => uplight('phyllo', { N: 260, size: 0.6 }, { detune: 13 }) },
   { name: 'Uplight: Voronoi cells', group: 'Table uplights', source: UPLIGHT_SRC, mount: 'table', make: () => { const s = uplight('voronoi', { N: 150, web: 3, jitter: 0.6, seed: 7 }, { mode: 'independent' });
@@ -125,9 +146,13 @@ function capFollowsBot(st, k) { return (st.link.mode === 'linked' ? st.shells[0]
 function capFollows(st, k) { return (st.link.mode === 'linked' ? st.shells[0] : st.shells[k]).cap.follow; }
 // Load a saved design. Caps saved before "follow" existed kept their own pattern.
 function loadDesign(raw) {
+  if (!raw || !Array.isArray(raw.shells)) throw new Error('it has no shells in it.');
+  for (const sh of raw.shells) for (const q of [sh, sh && sh.cap, sh && sh.capBot]) {
+    const g = q && q.pattern && q.pattern.gen; if (g && !GENS[g]) throw new Error(`this version has no “${g}” pattern.`);
+  }
   const S = mergeDeep(defaultState(), raw);
-  if (raw && !raw.fit) S.fit.auto = false;
-  (raw && raw.shells || []).forEach((sh, k) => {
+  if (!raw.fit) S.fit.auto = false;
+  raw.shells.forEach((sh, k) => {
     const T = S.shells[k]; if (!T || !sh) return;
     if (sh.cap && !('follow' in sh.cap)) T.cap.follow = false;
     if (sh.cap && !('bore' in sh.cap)) T.cap.bore = 0;          // saved before bores existed: solid hub

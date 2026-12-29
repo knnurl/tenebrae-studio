@@ -3,14 +3,14 @@
 const fs = require('fs'), os = require('os'), path = require('path');
 const root = path.join(__dirname, '..'), strip = f => fs.readFileSync(path.join(root, 'src', f), 'utf8').replace(/\nif \(typeof module[\s\S]*$/, '\n');
 const bundlePath = path.join(os.tmpdir(), 'tenebrae-bundle.js');
-fs.writeFileSync(bundlePath, strip('core.js') + strip('state.js') + 'module.exports={fieldContours,flatParts,printedCap,svgOf,dxfOf,polyArea,shellProfile,profileVolume,profileClosed,effectiveCapsBot,capFollowsBot,mkCap,tableUplightState,GENS,buildShell,buildMesh,checkMesh,stlBinary,zipStore,crc32,clearanceGap,sourceInside,beatInfo,twistPeriods,PRESETS,effectivePatterns,effectiveCaps,capFollows,loadDesign,defaultState,helixState,fitOuter,fibPoints,wrapPi,TAU,DEG};');
+fs.writeFileSync(bundlePath, strip('core.js') + strip('state.js') + 'module.exports={genDefaults,fieldContours,flatParts,printedCap,svgOf,dxfOf,polyArea,shellProfile,profileVolume,profileClosed,effectiveCapsBot,capFollowsBot,mkCap,mkShell,tableUplightState,GENS,buildShell,buildMesh,checkMesh,stlBinary,zipStore,crc32,clearanceGap,sourceInside,beatInfo,twistPeriods,PRESETS,effectivePatterns,effectiveCaps,capFollows,loadDesign,defaultState,helixState,fitOuter,fibPoints,wrapPi,TAU,DEG};');
 const X = require(bundlePath);
 let fails = 0;
 const check = (name, cond, info='') => { console.log((cond?'PASS ':'FAIL ')+name+(info?'  '+info:'')); if(!cond) fails++; };
 const zlib = require('zlib');
 for (const pr of X.PRESETS) {
   const st = pr.make(); const pats = X.effectivePatterns(st); const caps = X.effectiveCaps(st); const capsB = X.effectiveCapsBot(st);
-  for (let k=0;k<2;k++) for (const split of [false, true]) {
+  for (const k of st.lamp.shells === 'one' ? [0] : [0, 1]) for (const split of [false, true]) {
     const t0=Date.now();
     const G = X.buildShell(st.shells[k], pats[k], {res: st.res, fillSmall: st.process.fillSmall, minWeb:2, minHole:3, split, seam:4, mirror: k===1 && st.link.mirror, capPattern: caps[k], capFollow: X.capFollows(st, k), capBotPattern: capsB[k], capBotFollow: X.capFollowsBot(st, k)});
     const tb=Date.now()-t0;
@@ -120,17 +120,67 @@ for (const pr of X.PRESETS) {
   const old = JSON.parse(JSON.stringify(X.helixState())); delete old.fit; delete old.plan; delete old.lamp; old.shells[1].R = 71.25;
   const L = X.loadDesign(old);
   check('old design loads with auto-fit off and outer shell untouched', L.fit.auto === false && L.shells[1].R === 71.25);
+  const refused = raw => { try { X.loadDesign(raw); return ''; } catch (e) { return e.message; } }, odd = JSON.parse(JSON.stringify(X.defaultState())); odd.shells[0].capBot.pattern.gen = 'notyet';
+  check('files that are not designs, or use an unknown pattern, are refused', /no shells/.test(refused({ name: 'x' })) && /no shells/.test(refused(null)) && /notyet/.test(refused(odd)));
 }
-// Opening design: the uploaded file, plus bottom caps and pendant stem bores
+// Opening design: the uploaded file, plus bottom caps and pendant stem bores, with the slots eased to print without supports
 {
   const d = X.defaultState();
-  const want = { lamp: { mount: 'pendant' }, fit: { auto: true, gap: 23 }, source: { type: 'line', size: 1.4, length: 8, z: 10, emit: 'omni', color: 'warm' }, link: { mode: 'linked', detune: 0, mirror: true }, motion: { mode: 'motor', offset: 0, snap: 0, bookmarks: [], rpmA: 0.9, rpmB: 0 }, room: { W: 4900, D: 4150, H: 2700, lampZ: 940, exposure: 1, ambient: 0.015 } };
+  const want = { lamp: { mount: 'pendant', shells: 'two' }, fit: { auto: true, gap: 23 }, source: { type: 'line', size: 1.4, length: 8, z: 10, emit: 'omni', color: 'warm', rgb: false, spacing: 4 }, link: { mode: 'linked', detune: 0, mirror: true }, motion: { mode: 'motor', offset: 0, snap: 0, bookmarks: [], rpmA: 0.9, rpmB: 0 }, room: { W: 4900, D: 4150, H: 2700, lampZ: 940, exposure: 1, ambient: 0.015 } };
   const same = Object.keys(want).every(k => JSON.stringify(d[k]) === JSON.stringify(want[k]));
   const geo = [d.shells[0].R, d.shells[0].zBot, d.shells[0].zTop, d.shells[1].R, d.shells[1].zBot, d.shells[1].zTop].join(',');
   const caps = d.shells.map(s => [s.cap.on, s.cap.bore, s.capBot.on, s.capBot.bore].join('/')).join(' ');
-  check('opening design: uploaded file plus bottom caps and top stem bores', same && geo === '50,-82.5,119.5,76,-108.5,145.5' && caps === 'true/6/true/0 true/4.5/true/0' && JSON.stringify(d.shells[0].pattern.params.slots) === JSON.stringify({ N: 31, twist: 1.47, wobA: 0, wobK: 1.5, duty: 0.62 }), geo + ' | ' + caps);
+  check('opening design: settings, bottom caps and top stem bores', same && geo === '50,-82.5,119.5,76,-108.5,145.5' && caps === 'true/6/true/0 true/4.5/true/0' && JSON.stringify(d.shells[0].pattern.params.slots) === JSON.stringify({ N: 31, twist: 0.85, wobA: 0, wobK: 1.5, duty: 0.5 }), geo + ' | ' + caps);
   const up = X.PRESETS.filter(p => p.group === 'Table uplights');
   check('every table-uplight preset carries an upward die and table mount', up.length === 7 && up.every(p => p.source && p.source.emit === 'up' && p.mount === 'table'), up.map(p => p.name).join(' | '));
+}
+// Faceted rosettes look the same again after the stated twist, and not after half of it
+for (const solid of ['box', 'dodeca', 'icosa']) {
+  const st = X.tableUplightState(); st.shells[0] = X.mkShell('sphere', 60, 3, -50, 50, 4, 4, 'facets', { solid });
+  const at = phase => { st.shells[0].pattern.phase = phase; return X.buildShell(st.shells[0], X.effectivePatterns(st)[0], { res: 1.4, minWeb: 2, minHole: 3 }).field; };
+  const per = X.twistPeriods(X.effectivePatterns(st)[0], null).wall, F = at(0), moved = q => { const g = at(q); let n = 0; for (let i = 0; i < F.length; i++) n += (g[i] < 0) !== (F[i] < 0); return n / F.length; };
+  check(`facets ${solid}: repeats every ${per}°`, moved(per) < 1e-3 && moved(per / 2) > 0.2, `moved ${moved(per).toFixed(4)} and ${moved(per / 2).toFixed(2)}`);
+}
+// Presets that must come out clean, built the way the studio builds them for FDM
+{
+  const build = st => {
+    const p = X.effectivePatterns(st), a = X.effectiveCaps(st), b = X.effectiveCapsBot(st);
+    return (st.lamp.shells === 'one' ? [0] : [0, 1]).map(k => { const sh = st.shells[k];
+      return X.buildShell(sh, p[k], {res:st.res,fillSmall:true,minWeb:2,minHole:3,seam:4,fdm:true,split:sh.shape==='sphere'||(k===1&&sh.cap.on&&sh.capBot.on),mirror:k===1&&st.link.mirror,capPattern:a[k],capFollow:X.capFollows(st,k),capBotPattern:b[k],capBotFollow:X.capFollowsBot(st,k)}); });
+  };
+  const info = g => g.map(x => x.ok ? `thin ${x.stats.thin} islands ${x.stats.dropped} overhangs ${x.stats.overhang}` : x.errors[0]).join(' | ');
+  const d = build(X.defaultState());
+  check('opening design: walls print on FDM without supports', d.every(g => g.ok && !g.stats.thin && !g.stats.dropped && !g.stats.overhang), info(d));
+  const ones = X.PRESETS.filter(p => p.group === 'Single shell');
+  check('single-shell presets build one shell', ones.length === 9 && ones.every(p => p.make().lamp.shells === 'one') && X.PRESETS.filter(p => p.group !== 'Single shell').every(p => p.make().lamp.shells === 'two'));
+  for (const p of ones) {
+    const st = p.make(), g = build(st), s = g[0].stats, bare = /Leaf|Lotus/.test(p.name);
+    check(`${p.name}: no loose pieces or thin webs, emitter fits${bare ? ', no overhangs' : ''}`, g[0].ok && !s.dropped && !s.thin && !(bare && s.overhang) && X.sourceInside(g[0], Object.assign({}, st.source, p.source)), info(g));
+  }
+}
+// Newer generators: watertight on capped walls and on spheres, with every slider at either end
+{
+  for (const gen of ['leaf', 'swirl', 'girih', 'lotus', 'facets']) {
+    const def = X.genDefaults()[gen], sets = [['defaults', {}]]; let n = 0; const bad = [];
+    for (const q of X.GENS[gen].params) for (const v of q.type === 'choice' ? q.options.map(o => o[0]) : [q.min, q.max]) sets.push([`${q.k} ${v}`, { [q.k]: v }]);
+    for (const [label, over] of sets) for (const shape of ['cylinder', 'sphere']) {
+      const pat = { gen, invert: false, phase: 0, params: Object.assign({}, def, over) }, cyl = shape === 'cylinder';
+      const sh = { shape, R: 60, t: 3, zBot: cyl ? -80 : -52, zTop: cyl ? 90 : 52, rimBot: 6, rimTop: 6, cap: X.mkCap({ on: cyl, hub: 20, bore: 6 }), capBot: X.mkCap({ on: cyl, hub: 20 }) };
+      const G = X.buildShell(sh, pat, {res:1.4,fillSmall:true,minWeb:2,minHole:3,split:false,seam:4,capPattern:pat,capFollow:true,capBotPattern:pat,capBotFollow:true});
+      n++; if (!G.ok) { bad.push(`${label} ${shape}: ${G.errors[0]}`); continue; }
+      const c = X.checkMesh(X.buildMesh(G, G.parts[0]), G.parts[0].holes, G.parts[0].ends);
+      if (!c.ok || (label === 'defaults' && !G.stats.holes) || [...G.field].some(v => !isFinite(v))) bad.push(`${label} ${shape}: genus ${c.genus}/${c.expectGenus}, ${G.stats.holes} holes`);
+    }
+    check(`${gen}: watertight across its slider range, with holes at the defaults`, !bad.length, bad.length ? bad.join('; ') : `${n} shells`);
+  }
+}
+// Designs saved before single shells and three-colour light existed
+{
+  const old = JSON.parse(JSON.stringify(X.helixState())); delete old.lamp.shells; delete old.source.rgb; delete old.source.spacing; old.shells.forEach(s => ['leaf', 'swirl', 'girih', 'lotus', 'facets'].forEach(g => delete s.pattern.params[g]));
+  const L = X.loadDesign(old);
+  check('old design loads as two shells with a plain light', L.lamp.shells === 'two' && L.source.rgb === false && L.shells[0].pattern.params.leaf.N > 0 && JSON.stringify(L.shells[0].pattern.params.slots) === JSON.stringify(old.shells[0].pattern.params.slots));
+  const st = X.helixState(), G = X.buildShell(st.shells[0], X.effectivePatterns(st)[0], {res:1.4,minWeb:2,minHole:3,split:false,seam:4});
+  check('three-colour light must fit inside the shell', X.sourceInside(G, {type:'disc',size:1.4,z:0,rgb:true,spacing:4}) && !X.sourceInside(G, {type:'disc',size:1.4,z:0,rgb:true,spacing:100}));
 }
 // Bottom caps and bores: every combination is watertight with genus = (open ends - 1) + holes
 {
@@ -386,7 +436,8 @@ for (const pr of X.PRESETS) {
 }
 // FDM overhang check: twisted slots lean at atan(1 / twist) at lamp height; the check agrees with the meshed faces
 {
-  const d = X.defaultState(), pa = X.effectivePatterns(d), ca = X.effectiveCaps(d), cb = X.effectiveCapsBot(d), sh = d.shells[0];
+  const d = X.defaultState(); Object.assign(d.shells[0].pattern.params.slots, { twist: 1.47, duty: 0.62 }); // steep enough to overhang
+  const pa = X.effectivePatterns(d), ca = X.effectiveCaps(d), cb = X.effectiveCapsBot(d), sh = d.shells[0];
   const o = (sep, fdm) => ({res:d.res,fillSmall:true,minWeb:2,minHole:3,split:false,seam:4,mirror:false,capPattern:ca[0],capFollow:X.capFollows(d,0),capBotPattern:cb[0],capBotFollow:X.capFollowsBot(d,0),capsSeparate:sep,fdm});
   const meshFlat = (G, bed) => { // area of mesh faces towards the bed flatter than 45 degrees, off the bed
     const part = G.parts.find(p => p.suffix === 'wall'), m = X.buildMesh(G, part), p = m.positions, ix = m.indices, sg = bed === 'top' ? 1 : -1;

@@ -2,7 +2,7 @@
 // The studio's scripts are inlined so index.html runs on its own, with no server and no dependencies.
 // Usage: node tools/build.js
 const fs = require("fs"), path = require("path");
-const root = path.join(__dirname, ".."), src = f => fs.readFileSync(path.join(root, "src", f), "utf8");
+const root = path.join(__dirname, ".."), src = f => fs.readFileSync(path.join(root, "src", f), "utf8").replace(/\r\n/g, "\n"); // same output from a Windows checkout
 const strip = s => s.replace(/\nif \(typeof module[\s\S]*$/, "\n");
 const js = ["core.js", "state.js", "render.js"].map(f => strip(src(f))).join("\n") + "\n" + src("ui.js");
 const fusion = f => JSON.stringify(src(path.join("fusion", f)));

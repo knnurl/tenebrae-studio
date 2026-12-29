@@ -17,6 +17,7 @@ const wrapPi = x => x - TAU * Math.round(x / TAU);
 
 // ---------- Pattern generators ----------
 // Each returns a field in mm: negative = open (light passes), positive = solid.
+// slivers: the pattern meets its own outlines in slivers too small to print, which are meant to be filled.
 const GENS = {
   slots: {
     label: 'Slots and spirals', count: 'N', azimuthal: true,
@@ -184,7 +185,226 @@ const GENS = {
       };
     },
   },
+  leaf: {
+    label: 'Leaf hatch', count: 'N', azimuthal: false, slivers: true,
+    params: [
+      { k: 'N', basic: true, label: 'Leaves', min: 6, max: 300, step: 1, def: 34 },
+      { k: 'pitch', basic: true, label: 'Vein pitch (mm)', min: 4, max: 20, step: 0.1, def: 7.5 },
+      { k: 'duty', basic: true, label: 'Open fraction', min: 0.2, max: 0.8, step: 0.01, def: 0.6 },
+      { k: 'spread', basic: true, label: 'Vein direction spread (°, 0 = upright)', min: 0, max: 90, step: 1, def: 30 },
+      { k: 'curve', label: 'Vein curve', min: 0, max: 1, step: 0.01, def: 0.6 },
+      { k: 'web', label: 'Leaf outline (mm)', min: 1.5, max: 8, step: 0.1, def: 2.8 },
+      { k: 'seed', label: 'Seed', min: 1, max: 999, step: 1, def: 7 },
+    ],
+    // Every leaf is a cell filled with arcs centred outside it, so each vein ends on the outline at both ends: no islands.
+    prepare(ctx, p) {
+      const C = cellField(ctx, Math.round(p.N), 0.7, Math.round(p.seed)), rnd = mulberry32(Math.round(p.seed) + 5);
+      const off = C.spacing * (0.75 + 3 * (1 - p.curve));
+      const O = C.pts.map(() => { const a = (rnd() * 2 - 1) * p.spread * DEG, side = rnd() < 0.5 ? -off : off; return [side * Math.cos(a), side * Math.sin(a)]; });
+      return (phi, j) => {
+        const c = C.at(phi, ctx.bandS[j], ctx.rho[j]); if (!c) return FORCE;
+        const r = Math.hypot(c.x - O[c.i][0], c.y - O[c.i][1]);
+        return Math.max((Math.abs(wrapPi(TAU * r / p.pitch)) - Math.PI * p.duty) * p.pitch / TAU, p.web / 2 - c.edge);
+      };
+    },
+  },
+  swirl: {
+    label: 'Swirling dots', count: 'N', azimuthal: false, slivers: true,
+    params: [
+      { k: 'N', basic: true, label: 'Swirls', min: 4, max: 60, step: 1, def: 7 },
+      { k: 'arms', basic: true, label: 'Dots around each', min: 6, max: 40, step: 1, def: 16 },
+      { k: 'lean', basic: true, label: 'Spiral lean', min: -0.5, max: 0.5, step: 0.01, def: 0.4 },
+      { k: 'size', basic: true, label: 'Dot size (× spacing)', min: 0.3, max: 0.9, step: 0.01, def: 0.75 },
+      { k: 'web', label: 'Smallest web (mm)', min: 1.5, max: 6, step: 0.1, def: 2.4 },
+      { k: 'seed', label: 'Seed', min: 1, max: 999, step: 1, def: 7 },
+    ],
+    // A square lattice in (ln r, angle) maps to dots that grow outwards along log spirals round each centre.
+    prepare(ctx, p) {
+      const C = cellField(ctx, Math.round(p.N), 0.3, Math.round(p.seed)), n = Math.round(p.arms), h = TAU / n, rMin = 2, D = [];
+      const r0 = Math.max(rMin / (p.size * h / 2), (rMin + p.web / 2) / Math.sin(h / 2));
+      const add = (phi, s, r) => { // shrink a dot until it clears the others and the rims, and drop it if nothing useful is left
+        const rho = ctx.rhoAt(s); r = Math.min(r, s - ctx.sLo - p.web / 2, ctx.sHi - s - p.web / 2);
+        for (const o of D) { if (r < rMin) return; r = Math.min(r, Math.hypot(rho * wrapPi(o.phi - phi), o.s - s) - o.r - p.web); }
+        if (r >= rMin) D.push({ phi: ((phi % TAU) + TAU) % TAU, s, r });
+      };
+      for (const q of C.pts) add(q.phi, q.s, r0 * (1 - p.size * h / 2) - p.web);
+      for (let row = 0, R = r0; R < C.spacing * 1.2; R = r0 * Math.exp(++row * h)) for (const q of C.pts) for (let a = 0; a < n; a++) {
+        const th = (a + p.lean * row) * h, s = q.s + R * Math.sin(th);
+        if (s <= ctx.sLo || s >= ctx.sHi) continue;
+        const rho = ctx.rhoAt(s), phi = q.phi + R * Math.cos(th) / rho, c = C.at(phi, s, rho);
+        if (c && c.i === q.i) add(phi, s, Math.min(p.size * h / 2 * R, R * Math.sin(h / 2) - p.web / 2, c.edge - p.web / 2));
+      }
+      // Small dots fill the gaps between swirls.
+      const area = TAU * ctx.Ro * (ctx.sHi - ctx.sLo);
+      for (const q of fibPoints(ctx, Math.min(6000, Math.round(area / 16)), rMin + p.web / 2, 0, 1).pts) add(q.phi, q.s, 1.2 * rMin);
+      return dotField(ctx, D);
+    },
+  },
+  girih: {
+    label: 'Girih stars', count: 'N', azimuthal: true, slivers: true,
+    params: [
+      { k: 'N', basic: true, label: 'Stars around', min: 3, max: 48, step: 1, def: 6 },
+      { k: 'angle', basic: true, label: 'Contact angle (°)', min: 40, max: 75, step: 0.5, def: 62 },
+      { k: 'web', basic: true, label: 'Strap width (mm)', min: 1.5, max: 10, step: 0.1, def: 2.8 },
+      { k: 'nest', basic: true, label: 'Nested stars', min: 0, max: 2, step: 1, def: 1 },
+    ],
+    // Hankin's polygons in contact on the 4.8.8 tiling: straps leave every edge midpoint at the contact angle,
+    // drawing an 8-point star in each octagon and a 4-point one in each square. The strap net is one piece.
+    prepare(ctx, p) {
+      const N = Math.round(p.N), A = p.angle * DEG, cs = Math.cos(A), sn = Math.sin(A), S = [];
+      const strap = (a, scale, t, m) => { for (const g of [1, -1]) {
+        const c = Math.cos(a) * scale, s = Math.sin(a) * scale, x = 0.5 - sn * t, y = g * cs * t;
+        S.push([0.5 * c, 0.5 * s, c * x - s * y, s * x + c * y, m]);
+      } };
+      const t = 0.5 / (cs + sn), inner = 2 * Math.SQRT2 * cs * t; // straps meet at radius inner / 2, where a nested star's points touch them
+      for (let k = 0; k < 8; k++) {
+        for (let m = 0; m <= Math.round(p.nest); m++) strap(k * Math.PI / 4, inner ** m, t, m);
+        if (k % 2) strap(k * Math.PI / 4, 1, (0.5 - Math.SQRT1_2) / (cs + sn), 0); // carries on into the corner square
+      }
+      // The cell has square symmetry: fold to one eighth and keep only the straps that enter it.
+      const near = S.filter(a => { for (let i = 0; i <= 40; i++) { const f = i / 40, x = a[0] + f * (a[2] - a[0]), y = a[1] + f * (a[3] - a[1]); if (y > -1e-3 && y < x + 1e-3) return true; } return false; });
+      const C = conformal(ctx), M = Math.max(1, Math.round(C.len * N / TAU)), unit = Math.min(TAU / N, C.len / M);
+      // A nested star is left out of rows whose cells are too small to keep its holes open.
+      const row = q => Math.min(M - 1, Math.max(0, Math.floor(q * M / C.len)));
+      const nets = C.rhoMid(M).map(k => near.filter(a => a[4] === 0 || unit * k * inner ** a[4] >= 11 * (p.web + 1)));
+      return (phi, j) => {
+        const u = phi * N / TAU, v = C.q[j] * M / C.len - 0.5, ax = Math.abs(u - Math.round(u)), ay = Math.abs(v - Math.round(v));
+        const x = Math.max(ax, ay), y = Math.min(ax, ay); let d2 = 1e9;
+        for (const a of nets[row(C.q[j])]) {
+          const dx = a[2] - a[0], dy = a[3] - a[1], f = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)));
+          const ex = x - a[0] - f * dx, ey = y - a[1] - f * dy; d2 = Math.min(d2, ex * ex + ey * ey);
+        }
+        return p.web / 2 - Math.sqrt(d2) * unit * ctx.rho[j];
+      };
+    },
+  },
+  lotus: {
+    label: 'Lotus petals', count: 'N', azimuthal: true, slivers: true,
+    params: [
+      { k: 'N', basic: true, label: 'Petals around', min: 4, max: 40, step: 1, def: 7 },
+      { k: 'aspect', basic: true, label: 'Petal length (× width)', min: 1, max: 4, step: 0.05, def: 1.9 },
+      { k: 'veins', basic: true, label: 'Veins per side', min: 0, max: 12, step: 1, def: 5 },
+      { k: 'web', basic: true, label: 'Line width (mm)', min: 1.5, max: 6, step: 0.1, def: 2.8 },
+    ],
+    // Staggered rows of pointed ovals; each row overlaps the one above it, like roof tiles.
+    prepare(ctx, p) {
+      const N = Math.round(p.N), C = conformal(ctx), w = p.web / 2, step = 0.57;
+      const hw = Math.PI / N + w / ctx.Ro; // neighbours overlap by at most one line, so a full line stays between them
+      const ch = C.len / Math.max(1, Math.round(C.len / (2 * hw * p.aspect * step))), H = ch / step, R = (hw * hw + H * H / 4) / (2 * hw);
+      const rise = 1.2, vl = Math.hypot(1, rise), gap = (p.web + 3.4) * vl; // steep veins print without supports; 3.4 mm stays open between them
+      const pitch = r => { const n = Math.min(Math.round(p.veins), Math.floor(H * C.rhoAt(r * ch) / (2 * gap))); return n > 0 ? H / (2 * n) : 0; };
+      const pitches = Array.from({ length: Math.ceil(C.len / ch) + 6 }, (_, i) => pitch(i - 3));
+      return (phi, j) => {
+        const k = ctx.rho[j], y0 = C.q[j];
+        for (let r = Math.ceil((y0 - H / 2) / ch); r <= (y0 + H / 2) / ch; r++) { // lowest row is in front
+          const u = phi * N / TAU - (r & 1 ? 0.5 : 0), x = Math.abs(u - Math.round(u)) * TAU / N, y = y0 - r * ch;
+          const d = Math.hypot(x + R - hw, y) - R; if (d > 0) continue;
+          let v = Math.max(d * k + p.web, w - x * k);
+          const P = pitches[r + 3];
+          if (P) { const t = (y - x * rise) / P; v = Math.max(v, w - Math.abs(t - Math.round(t)) * P / vl * k); }
+          return v;
+        }
+        return w;
+      };
+    },
+  },
+  facets: {
+    label: 'Faceted rosettes', count: 'petals', azimuthal: false, slivers: true, global: true, // drawn by direction from the light, so walls and caps join up
+    params: [
+      { k: 'solid', basic: true, label: 'Solid', type: 'choice', options: [['box', 'Box'], ['dodeca', 'Dodecahedron'], ['icosa', 'Icosahedron']], def: 'dodeca' },
+      { k: 'petals', basic: true, label: 'Petals per side', min: 1, max: 4, step: 1, def: 2 },
+      { k: 'frame', basic: true, label: 'Edge frame (mm)', min: 2, max: 14, step: 0.1, def: 5 },
+      { k: 'web', basic: true, label: 'Web (mm)', min: 1.5, max: 6, step: 0.1, def: 2.8 },
+    ],
+    // The shadow of a faceted lamp: each direction falls on one face of the solid, which carries a rosette in a frame.
+    prepare(ctx, p) {
+      const { sides, normals } = SOLIDS[p.solid] || SOLIDS.dodeca, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      const unit = v => { const l = Math.hypot(...v); return v.map(a => a / l); }, V = normals.map(unit);
+      const F = V.map(n => { // a face's x axis points at the middle of one of its edges
+        let b = null, c = -2; for (const m of V) { const d = dot(n, m); if (d < 0.9999 && d > c + 1e-9) { c = d; b = m; } }
+        const x = unit(b.map((a, i) => a - c * n[i]));
+        return { n, x, y: [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]] };
+      });
+      const ap = Math.tan(Math.acos(Math.max(...V.slice(1).map(m => dot(V[0], m)))) / 2); // centre to edge, for a face at distance 1
+      const K = sides * Math.min(4, Math.max(1, Math.round(p.petals))), half = Math.PI / K, w = p.web / 2, fr = p.frame / 2;
+      return (phi, j) => {
+        const cp = Math.cos(ctx.psi[j]), d = [cp * Math.cos(phi), cp * Math.sin(phi), Math.sin(ctx.psi[j])];
+        let f = F[0], m = -2; for (const g of F) { const q = dot(g.n, d); if (q > m) { m = q; f = g; } }
+        const mm = ctx.rho[j] / cp * m, x = dot(f.x, d) / m * mm, y = dot(f.y, d) / m * mm, A = ap * mm; // on the face, in mm at the shell
+        const r = Math.hypot(x, y), th = Math.atan2(y, x), e = th - Math.round(th * sides / TAU) * TAU / sides, edge = A - r * Math.cos(e);
+        const R0 = 0.12 * A, R1 = 0.52 * A, R2 = A - fr - p.web; // centre hole, first ring, rosette rim
+        const ring = (a, b, o) => { // pointed petals between two radii
+          const t = th - (Math.round(th / (2 * half) - o) + o) * 2 * half, L = (b - a) / 2, mid = (a + b) / 2, side = Math.abs(r * Math.sin(t));
+          const hw = Math.min(L * 0.75, mid * Math.sin(half) - w); if (hw < 0.3) return FORCE;
+          const R = (L * L + hw * hw) / (2 * hw);
+          return Math.max(Math.hypot(r * Math.cos(t) - mid, side + R - hw) - R, w - r * Math.sin(half - Math.abs(t)));
+        };
+        let v = Math.min(r - R0, ring(R0 + p.web, R1 - w, 0), ring(R1 + w, R2, 0.5));
+        if (r > R2) v = Math.min(v, R2 + p.web - r); // spandrels in the corners
+        return Math.max(v, fr - edge);
+      };
+    },
+  },
 };
+
+// Face normals of the solids, as unnormalised directions, and how often each solid repeats in a turn about the lamp's axis.
+const SOLIDS = (() => {
+  const g = (1 + Math.sqrt(5)) / 2, pm = [1, -1], cyc = ([a, b, c]) => [[a, b, c], [b, c, a], [c, a, b]];
+  return {
+    box: { sides: 4, turn: 4, normals: pm.flatMap(a => cyc([0, 0, a])) },
+    dodeca: { sides: 5, turn: 2, normals: pm.flatMap(a => pm.flatMap(b => cyc([0, a, b * g]))) },
+    icosa: { sides: 3, turn: 2, normals: [...pm.flatMap(a => pm.flatMap(b => pm.map(c => [a, b, c]))), ...pm.flatMap(a => pm.flatMap(b => cyc([0, a / g, b * g])))] },
+  };
+})();
+
+// Voronoi cells of a jittered Fibonacci set: which cell a point is in, its offset from the site, and the distance to the cell's edge.
+function cellField(ctx, N, jitter, seed) {
+  const { pts, spacing } = fibPoints(ctx, N, 0, jitter, seed), H = makeHash(ctx, pts, spacing);
+  pts.forEach((q, i) => q.i = i);
+  const X = new Float64Array(pts.length), Y = new Float64Array(pts.length), I = new Int32Array(pts.length), out = { i: 0, x: 0, y: 0, edge: 0 };
+  let n = 0, b = 0, bd = 0;
+  const visit = (q, dx, dy) => { const d2 = dx * dx + dy * dy; if (d2 < bd) { bd = d2; b = n; } X[n] = dx; Y[n] = dy; I[n++] = q.i; };
+  return { pts, spacing, at(phi, s, rho) { // reuses one result object
+    n = 0; bd = Infinity; H.query(phi, s, rho, spacing * 2.1, visit);
+    if (!n) return null;
+    let edge = spacing;
+    for (let k = 0; k < n; k++) {
+      if (k === b) continue;
+      const ex = X[k] - X[b], ey = Y[k] - Y[b], e = (X[k] * X[k] + Y[k] * Y[k] - bd) / (2 * Math.sqrt(ex * ex + ey * ey)); if (e < edge) edge = e;
+    }
+    out.i = I[b]; out.x = -X[b]; out.y = -Y[b]; out.edge = edge; return out;
+  } };
+}
+
+// Round holes: distance to the nearest of a set of {phi, s, r}. Rows are filled one at a time, so each keeps only the dots that reach it, by sector.
+function dotField(ctx, pts) {
+  let row = -1, n = 1, rho = 1, sectors = [];
+  const start = j => {
+    row = j; rho = Math.max(ctx.rho[j], 1e-3); n = Math.ceil(TAU * rho / 4); sectors = Array.from({ length: n }, () => []);
+    for (const q of pts) {
+      const dy = q.s - ctx.bandS[j], reach = q.r + FORCE; if (Math.abs(dy) >= reach) continue;
+      const w = Math.sqrt(reach * reach - dy * dy) / rho * n / TAU, c = q.phi * n / TAU, lo = Math.floor(c - w), hi = Math.min(lo + n - 1, Math.floor(c + w));
+      for (let k = lo; k <= hi; k++) sectors[((k % n) + n) % n].push(q);
+    }
+  };
+  return (phi, j) => {
+    if (j !== row) start(j);
+    let best = FORCE;
+    for (const q of sectors[((Math.floor(phi * n / TAU) % n) + n) % n]) {
+      const dx = rho * wrapPi(q.phi - phi), dy = q.s - ctx.bandS[j], v = Math.sqrt(dx * dx + dy * dy) - q.r; if (v < best) best = v;
+    }
+    return best;
+  };
+}
+
+// Conformal height of each row: a step in it and the same step in azimuth make a square, on walls, spheres and caps alike.
+function conformal(ctx) {
+  const n = 1024, h = (ctx.sHi - ctx.sLo) / n, Q = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) Q[i + 1] = Q[i] + h / ctx.rhoAt(ctx.sLo + (i + 0.5) * h);
+  const at = s => { const x = Math.max(0, Math.min(n, (s - ctx.sLo) / h)), i = Math.min(n - 1, x | 0); return Q[i] + (Q[i + 1] - Q[i]) * (x - i); };
+  const rhoAt = q => { let i = 0; while (i < n && Q[i] < q) i++; return ctx.rhoAt(ctx.sLo + i * h); };
+  return { q: Float64Array.from(ctx.bandS, at), len: Q[n], rhoAt, rhoMid: M => Array.from({ length: M }, (_, i) => rhoAt((i + 0.5) * Q[n] / M)) };
+}
 
 function genDefaults() {
   const o = {};
@@ -404,7 +624,8 @@ function buildShell(sh, pat, opts) {
   }
   // A cap that follows the wall keeps its dot spacing and row pitch, not raw counts.
   const follow = (cp, area, len) => {
-    const g = GENS[cp.gen], p = Object.assign({}, cp.params), def = k => g.params.find(q => q.k === k);
+    const g = GENS[cp.gen]; if (g.global) return cp;
+    const p = Object.assign({}, cp.params), def = k => g.params.find(q => q.k === k);
     if (!g.azimuthal) p[g.count] = Math.max(def(g.count).min, Math.round(p[g.count] * area / Math.max(aW, 1)));
     if (cp.gen === 'superformula') p.rows = Math.max(1, Math.round(p.rows * len / Math.max(sWallHi - sWallLo, 1)));
     return Object.assign({}, cp, { params: p });
@@ -809,10 +1030,11 @@ function clearanceGap(GA, GB) { // closest gap from A's outer surface to B's inn
 function sourceInside(G, src) {
   if (!G.ok) return true;
   const pts = [];
-  const h = src.size / 2;
-  if (src.type === 'point') pts.push([0, src.z]);
+  const rgb = src.rgb ? src.spacing / Math.sqrt(3) : 0; // three LEDs on a triangle round the axis
+  const h = src.size / 2 + rgb;
+  if (src.type === 'point') pts.push([rgb, src.z]);
   if (src.type === 'disc') pts.push([h, src.z]);
-  if (src.type === 'line') pts.push([0, src.z - src.length / 2], [0, src.z + src.length / 2]);
+  if (src.type === 'line') pts.push([rgb, src.z - src.length / 2], [rgb, src.z + src.length / 2]);
   if (src.type === 'sphere') pts.push([h, src.z], [0, src.z + h], [0, src.z - h], [h * 0.7071, src.z + h * 0.7071]);
   for (const [r, z] of pts) {
     if (G.sph ? Math.hypot(r, z) >= G.R - 0.5 : r >= G.R - 0.5) return false;
@@ -836,6 +1058,7 @@ function beatInfo(patA, patB, mirror, rpmA, rpmB) {
 function twistPeriods(patB, capB) {
   const gcd = (a, b) => b ? gcd(b, a % b) : a;
   const per = p => {
+    if (p && p.gen === 'facets') return 360 / (SOLIDS[p.params.solid] || SOLIDS.dodeca).turn;
     if (!p || !GENS[p.gen].azimuthal) return null;
     let n = Math.round(p.params[GENS[p.gen].count]);
     if (p.gen === 'rings') n = gcd(Math.max(0, n), Math.max(0, Math.round(p.params.bridges)));
